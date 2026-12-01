@@ -1909,9 +1909,11 @@ const MOODS = [
   { key: "clean",   label: "🧼 清潔さ重視",          cats: ["manner"] },
 ];
 
-function personKeyOf(s, currentUser) {
+function personKeyOf(s, currentUser, nameToId) {
   if (s.user_id === currentUser.id || s.author === currentUser.name) return "me";
   if (s.user_id) return s.user_id;
+  // アカウントを作る前の投稿（紐付け前）も、同じ名前のアカウントがあれば同じ人として扱う
+  if (s.author && nameToId && nameToId[s.author]) return nameToId[s.author];
   return s.author ? "n:" + s.author : null;
 }
 
@@ -1931,13 +1933,14 @@ function distanceKm(lat1, lng1, lat2, lng2) {
   return 2 * R * Math.asin(Math.sqrt(a));
 }
 
-function buildRecoModel(saunas, currentUser) {
+function buildRecoModel(saunas, currentUser, profiles) {
+  const nameToId = {}; (profiles || []).forEach(p => { nameToId[p.name] = p.id; });
   const MIN_OVERLAP = 2;
   const groups = groupByFacility(saunas);
   const gMap = {}; groups.forEach(g => { gMap[g.name.trim()] = g; });
   const R = {}, names = {};
   saunas.forEach(s => {
-    const p = personKeyOf(s, currentUser); if (!p) return;
+    const p = personKeyOf(s, currentUser, nameToId); if (!p) return;
     const f = s.name.trim();
     if (!R[p]) R[p] = {};
     if (!R[p][f]) R[p][f] = { n: 0, cat: {} };
@@ -2041,7 +2044,7 @@ function RecommendPage({ saunas, currentUser }) {
   const [sortMode, setSortMode] = useState("score");
   const pc = React.useContext(ProfileCtx);
 
-  const model = buildRecoModel(saunas, currentUser);
+  const model = buildRecoModel(saunas, currentUser, pc.profiles);
   const moodKeys = [...new Set(MOODS.filter(m => moods.includes(m.key)).flatMap(m => m.cats))];
   const toggleMood = k => setMoods(p => p.includes(k) ? p.filter(x => x !== k) : [...p, k]);
 
