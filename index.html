@@ -787,6 +787,7 @@ function RankingPage({ saunas, onDelete, onUpdateEntry, onUpdateFacility, saving
   const [searchCandidates,   setSearchCandidates]   = useState([]);
   const itemRefs = useRef({});
   const [confirmFacDel, setConfirmFacDel] = useState(null);
+  const pc = React.useContext(ProfileCtx);
   const isMine = (e) => !!currentUser && (e.user_id === currentUser.id || e.author === currentUser.name);
 
   useEffect(()=>{
@@ -1041,6 +1042,7 @@ function RankingPage({ saunas, onDelete, onUpdateEntry, onUpdateFacility, saving
                         style={{flex:1,minWidth:120,padding:"9px 12px",background:"#1a2a3a",border:"1px solid #2a4a6a",borderRadius:8,color:"#4AB8D4",fontSize:13,fontWeight:700,cursor:"pointer"}}>
                         📍 Google マップで開く
                       </button>
+                      <WishButton name={sauna.name.trim()} style={{flex:1,minWidth:120,padding:"9px 12px",fontSize:13}}/>
                       {hasHP&&<a href={sauna.homepage} target="_blank"
                         style={{flex:1,minWidth:120,padding:"9px 12px",background:"#1a2a1a",border:"1px solid #2a5a2a",borderRadius:8,color:"#5adf9a",fontSize:13,fontWeight:700,cursor:"pointer",textDecoration:"none",display:"flex",alignItems:"center",justifyContent:"center"}}>
                         🌐 公式HP
@@ -1064,7 +1066,7 @@ function RankingPage({ saunas, onDelete, onUpdateEntry, onUpdateFacility, saving
                         <div key={entry.id} style={{background:"#22222a",borderRadius:10,border:"1px solid #2e2e36",marginBottom:8,overflow:"hidden"}}>
                           <div className="entry-header">
                             <div className="entry-meta">
-                              <span className="entry-author">👤 {entry.author||"匿名"}</span>
+                              <span className="entry-author" onClick={()=>pc.openProfile(entry.author,entry.user_id)} style={{cursor:"pointer",textDecoration:"underline dotted #45454e",textUnderlineOffset:3}}>👤 {entry.author||"匿名"}</span>
                               <span className="entry-total">総合 {avg(entry.scores).toFixed(1)}</span>
                               <span className="entry-date">{new Date(entry.created_at).toLocaleDateString("ja-JP")}</span>
                             </div>
@@ -1130,14 +1132,14 @@ function RankingPage({ saunas, onDelete, onUpdateEntry, onUpdateFacility, saving
   );
 }
 
-function MyPage({ currentUser, saunas, onLogout, onUpdateEntry, onDelete, onRename, onClaim, saving, comments, onAddComment, onDeleteComment }) {
+function MyPage({ currentUser, saunas, onLogout, onUpdateEntry, onDelete, onRename, onClaim, saving, comments, onAddComment, onDeleteComment, onSaveBest3, onChangePin }) {
   // 自分の評価（user_id 一致 or author 一致）
   const mySaunas = saunas.filter(s => s.user_id === currentUser.id || s.author === currentUser.name);
   const facilityCount = new Set(mySaunas.map(s=>s.name)).size;
   const totalAvg = mySaunas.length > 0
     ? (mySaunas.reduce((sum,s)=>sum+avg(s.scores),0)/mySaunas.length).toFixed(1) : "—";
 
-  const [tab,          setTab]          = useState("list"); // list | settings
+  const [tab,          setTab]          = useState("profile"); // profile | list | wish | fav | settings
   const [searchQ,      setSearchQ]      = useState("");
   const [sortBy,       setSortBy]       = useState("date"); // date | score
   const [confirmDel,   setConfirmDel]   = useState(null);
@@ -1148,6 +1150,13 @@ function MyPage({ currentUser, saunas, onLogout, onUpdateEntry, onDelete, onRena
   // 紐付け
   const [claimName,    setClaimName]    = useState("");
   const [claimError,   setClaimError]   = useState("");
+  const pc = React.useContext(ProfileCtx);
+  const myProfile = pc.profiles.find(p=>p.id===currentUser.id)||null;
+  const myFacNames = [...new Set(mySaunas.map(s=>s.name.trim()))].sort();
+  const [oldPin,  setOldPin]  = useState("");
+  const [newPin,  setNewPin]  = useState("");
+  const [newPin2, setNewPin2] = useState("");
+  const [pinMsg,  setPinMsg]  = useState({t:"",ok:false});
   // お気に入り（localStorage）
   const [favorites,    setFavorites]    = useState(()=>{
     try{return JSON.parse(localStorage.getItem("totonlog_fav_"+currentUser.id)||"[]");}catch{return[];}
@@ -1199,14 +1208,27 @@ function MyPage({ currentUser, saunas, onLogout, onUpdateEntry, onDelete, onRena
 
       {/* タブ */}
       <div style={{display:"flex",background:"#26262c",borderRadius:10,padding:3,marginBottom:16,gap:3}}>
-        {[{key:"list",label:"📋 評価一覧"},{key:"fav",label:"⭐ お気に入り"},{key:"settings",label:"⚙️ 設定"}].map(t=>(
+        {[{key:"profile",icon:"📊",label:"プロフィール"},{key:"list",icon:"📋",label:"評価"},{key:"wish",icon:"🎯",label:"行きたい"},{key:"fav",icon:"⭐",label:"お気に入り"},{key:"settings",icon:"⚙️",label:"設定"}].map(t=>(
           <button key={t.key} onClick={()=>setTab(t.key)}
-            style={{flex:1,padding:"8px 2px",fontSize:11,fontWeight:700,border:"none",cursor:"pointer",borderRadius:8,transition:"all 0.15s",
+            style={{flex:1,minWidth:0,padding:"6px 1px",border:"none",cursor:"pointer",borderRadius:8,transition:"all 0.15s",
               background:tab===t.key?"#4AB8D4":"transparent",color:tab===t.key?"#1C1C1E":"#5a5a6a"}}>
-            {t.label}
+            <span style={{display:"block",fontSize:15,lineHeight:1.2}}>{t.icon}</span>
+            <span style={{display:"block",fontSize:9,fontWeight:700,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{t.label}</span>
           </button>
         ))}
       </div>
+
+      {/* ── プロフィールタブ ── */}
+      {tab==="profile"&&(
+        <div>
+          <div style={{color:"#5a5a6a",fontSize:11,marginBottom:10,lineHeight:1.6}}>👀 このプロフィールは、仲間にも公開されます（ランキングなどで名前をタップすると見られます）</div>
+          <ProfileBody who={currentUser} saunas={saunas} profile={myProfile} profiles={pc.profiles} viewer={currentUser} isSelf
+            editor={<Best3Editor options={myFacNames} value={(myProfile&&myProfile.best3)||[]} ready={pc.wishReady} onSave={onSaveBest3}/>}/>
+        </div>
+      )}
+
+      {/* ── 行きたいタブ ── */}
+      {tab==="wish"&&<WishlistPanel saunas={saunas} myFacs={myFacNames}/>}
 
       {/* ── 評価一覧タブ ── */}
       {tab==="list"&&(
@@ -1345,6 +1367,40 @@ function MyPage({ currentUser, saunas, onLogout, onUpdateEntry, onDelete, onRena
             }} disabled={saving}
               style={{width:"100%",padding:"11px",background:saving?"#2a2a2e":"#1a2a3a",border:"1px solid #2a4a6a",borderRadius:8,color:saving?"#5a5a6a":"#4AB8D4",fontSize:14,fontWeight:700,cursor:saving?"not-allowed":"pointer"}}>
               {saving?"処理中…":"この名前の評価を紐付ける"}
+            </button>
+          </div>
+
+          {/* PIN変更 */}
+          <div style={{background:"#26262c",borderRadius:12,border:"1px solid #2e2e36",padding:"14px"}}>
+            <div style={{color:"#E8EDF2",fontWeight:700,fontSize:14,marginBottom:10}}>🔑 PINを変更</div>
+            <form onSubmit={async e=>{
+              e.preventDefault();
+              if(oldPin.length!==4||newPin.length!==4){setPinMsg({t:"4桁の数字を入力してください",ok:false});return;}
+              if(newPin!==newPin2){setPinMsg({t:"新しいPINが一致しません",ok:false});return;}
+              if(oldPin===newPin){setPinMsg({t:"現在と同じPINです",ok:false});return;}
+              const err=await onChangePin(oldPin,newPin);
+              if(err){setPinMsg({t:err,ok:false});}
+              else{setPinMsg({t:"✅ PINを変更しました",ok:true});setOldPin("");setNewPin("");setNewPin2("");}
+            }}>
+              <input type="text" name="username" autoComplete="username" value={currentUser.name} readOnly style={{display:"none"}}/>
+              {[{l:"現在のPIN",v:oldPin,s:setOldPin,ac:"current-password"},{l:"新しいPIN",v:newPin,s:setNewPin,ac:"new-password"},{l:"新しいPIN（確認）",v:newPin2,s:setNewPin2,ac:"new-password"}].map(f=>(
+                <div key={f.l} style={{marginBottom:8}}>
+                  <div style={{color:"#8888a0",fontSize:11,marginBottom:4}}>{f.l}</div>
+                  <input type="password" inputMode="numeric" maxLength={4} autoComplete={f.ac} value={f.v} onChange={e=>f.s(e.target.value.replace(/\D/g,"").slice(0,4))} placeholder="••••" style={iStyle}/>
+                </div>
+              ))}
+              {pinMsg.t&&<div style={{color:pinMsg.ok?"#5adf9a":"#e05858",fontSize:12,marginBottom:8}}>{pinMsg.t}</div>}
+              <button type="submit" style={{width:"100%",padding:"11px",background:"linear-gradient(135deg,#4AB8D4,#2e8fa8)",border:"none",borderRadius:8,color:"#fff",fontSize:14,fontWeight:700,cursor:"pointer"}}>PINを変更する</button>
+            </form>
+          </div>
+
+          {/* CSV */}
+          <div style={{background:"#26262c",borderRadius:12,border:"1px solid #2e2e36",padding:"14px"}}>
+            <div style={{color:"#E8EDF2",fontWeight:700,fontSize:14,marginBottom:6}}>📥 評価データを保存（CSV）</div>
+            <div style={{color:"#5a5a6a",fontSize:11,marginBottom:10,lineHeight:1.6}}>自分の評価{mySaunas.length}件を、Excelなどで開ける表（CSV）として保存します。バックアップにどうぞ。</div>
+            <button onClick={()=>exportMyCsv(mySaunas,currentUser.name)} disabled={mySaunas.length===0}
+              style={{width:"100%",padding:"11px",background:"#1a2a3a",border:"1px solid #2a4a6a",borderRadius:8,color:"#4AB8D4",fontSize:14,fontWeight:700,cursor:mySaunas.length?"pointer":"default",opacity:mySaunas.length?1:0.5}}>
+              CSVをダウンロード
             </button>
           </div>
 
@@ -1700,6 +1756,7 @@ function CommentSection({ entry, comments, currentUser, onAdd, onDelete, autoOpe
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
   const [confirmDel, setConfirmDel] = useState(null);
+  const pc = React.useContext(ProfileCtx);
   useEffect(() => { if (autoOpen) setOpen(true); }, [autoOpen]);
   const send = async () => {
     const t = text.trim(); if (!t || sending) return;
@@ -1720,7 +1777,7 @@ function CommentSection({ entry, comments, currentUser, onAdd, onDelete, autoOpe
           {list.map(c => (
             <div key={c.id} style={{ background: "#1a1a22", borderRadius: 8, padding: "7px 10px", marginBottom: 6 }}>
               <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 2 }}>
-                <span style={{ color: "#9a9ab8", fontSize: 11, fontWeight: 700, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0 }}>👤 {c.author || "匿名"}</span>
+                <span onClick={() => pc.openProfile(c.author, c.user_id)} style={{ color: "#9a9ab8", fontSize: 11, fontWeight: 700, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0, cursor: "pointer", textDecoration: "underline dotted #45454e", textUnderlineOffset: 3 }}>👤 {c.author || "匿名"}</span>
                 <span style={{ color: "#45454e", fontSize: 10, flexShrink: 0 }}>{fmtDT(c.created_at)}</span>
                 {c.user_id === currentUser.id && (
                   <button onClick={() => { if (confirmDel === c.id) { onDelete(c.id); setConfirmDel(null); } else setConfirmDel(c.id); }}
@@ -1752,6 +1809,7 @@ function ChatPage({ messages, currentUser, onSend, onDelete, ready }) {
   const [confirmDel, setConfirmDel] = useState(null);
   const boxRef = useRef(null);
   const stickRef = useRef(true);
+  const pc = React.useContext(ProfileCtx);
   useEffect(() => { const el = boxRef.current; if (el) el.scrollTop = el.scrollHeight; }, []);
   useEffect(() => { const el = boxRef.current; if (el && stickRef.current) el.scrollTop = el.scrollHeight; }, [messages.length]);
   const send = async () => {
@@ -1784,7 +1842,7 @@ function ChatPage({ messages, currentUser, onSend, onDelete, ready }) {
             <div key={m.id}>
               {showDay && day && <div style={{ textAlign: "center", color: "#5a5a6a", fontSize: 10, margin: "8px 0" }}>{day}</div>}
               <div style={{ display: "flex", flexDirection: "column", alignItems: mine ? "flex-end" : "flex-start", marginBottom: 8 }}>
-                {!mine && <div style={{ color: "#9a9ab8", fontSize: 11, fontWeight: 700, marginBottom: 2, maxWidth: "80%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{m.author || "匿名"}</div>}
+                {!mine && <div onClick={() => pc.openProfile(m.author, m.user_id)} style={{ color: "#9a9ab8", fontSize: 11, fontWeight: 700, marginBottom: 2, maxWidth: "80%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", cursor: "pointer" }}>{m.author || "匿名"}</div>}
                 <div style={{ display: "flex", alignItems: "flex-end", gap: 5, flexDirection: mine ? "row-reverse" : "row", maxWidth: "88%" }}>
                   <div style={{ background: mine ? "linear-gradient(135deg,#2e8fa8,#256f85)" : "#2e2e36", color: "#E8EDF2", borderRadius: mine ? "14px 14px 4px 14px" : "14px 14px 14px 4px", padding: "8px 12px", fontSize: 14, lineHeight: 1.5, whiteSpace: "pre-wrap", wordBreak: "break-word", minWidth: 0 }}>{m.body}</div>
                   <div style={{ display: "flex", flexDirection: "column", alignItems: mine ? "flex-end" : "flex-start", gap: 2, flexShrink: 0 }}>
@@ -1981,6 +2039,7 @@ function RecommendPage({ saunas, currentUser }) {
   const [locMsg, setLocMsg] = useState("");
   const [maxKm, setMaxKm] = useState(0);
   const [sortMode, setSortMode] = useState("score");
+  const pc = React.useContext(ProfileCtx);
 
   const model = buildRecoModel(saunas, currentUser);
   const moodKeys = [...new Set(MOODS.filter(m => moods.includes(m.key)).flatMap(m => m.cats))];
@@ -2102,7 +2161,10 @@ function RecommendPage({ saunas, currentUser }) {
                         ? <>根拠：{it.reasons.map((r, i) => <span key={i}>{i > 0 && "・"}{r.name}さん（相性{Math.round(r.sim * 100)}%）{r.score.toFixed(1)}</span>)}</>
                         : <>{it.nRaters}人の評価の平均です。まだ相性を出せる仲間がいないため目安です。</>}
                     </div>
-                    <button onClick={() => openGMap(it.group)} style={{ marginTop: 8, width: "100%", padding: "7px", background: "#1a2a3a", border: "1px solid #2a4a6a", borderRadius: 8, color: "#4AB8D4", fontSize: 12, fontWeight: 700, cursor: "pointer" }}>📍 Googleマップで開く</button>
+                    <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
+                      <button onClick={() => openGMap(it.group)} style={{ flex: 1, padding: "7px", background: "#1a2a3a", border: "1px solid #2a4a6a", borderRadius: 8, color: "#4AB8D4", fontSize: 12, fontWeight: 700, cursor: "pointer" }}>📍 Googleマップ</button>
+                      <WishButton name={it.name} style={{ flex: 1, padding: "7px" }}/>
+                    </div>
                   </div>
                 ))}
               </div>}
@@ -2125,12 +2187,15 @@ function RecommendPage({ saunas, currentUser }) {
                     </div>
                     <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 8 }}>
                       {it.raterList.map((r, i) => (
-                        <span key={i} style={{ background: r.score >= 4 ? "#1a2a3a" : "#1a1a22", border: "1px solid " + (r.score >= 4 ? "#2a4a6a" : "#2e2e36"), borderRadius: 20, padding: "3px 10px", fontSize: 12, color: r.score >= 4 ? "#4AB8D4" : "#8888a0", fontWeight: 600 }}>
+                        <span key={i} onClick={() => pc.openProfile(r.name, null)} style={{ cursor: "pointer", background: r.score >= 4 ? "#1a2a3a" : "#1a1a22", border: "1px solid " + (r.score >= 4 ? "#2a4a6a" : "#2e2e36"), borderRadius: 20, padding: "3px 10px", fontSize: 12, color: r.score >= 4 ? "#4AB8D4" : "#8888a0", fontWeight: 600 }}>
                           👤 {r.name} {r.score.toFixed(1)}
                         </span>
                       ))}
                     </div>
-                    <button onClick={() => openGMap(it.group)} style={{ width: "100%", padding: "7px", background: "#1a2a3a", border: "1px solid #2a4a6a", borderRadius: 8, color: "#4AB8D4", fontSize: 12, fontWeight: 700, cursor: "pointer" }}>📍 Googleマップで開く</button>
+                    <div style={{ display: "flex", gap: 8 }}>
+                      <button onClick={() => openGMap(it.group)} style={{ flex: 1, padding: "7px", background: "#1a2a3a", border: "1px solid #2a4a6a", borderRadius: 8, color: "#4AB8D4", fontSize: 12, fontWeight: 700, cursor: "pointer" }}>📍 Googleマップ</button>
+                      <WishButton name={it.name} style={{ flex: 1, padding: "7px" }}/>
+                    </div>
                   </div>
                 ))}
               </div>}
@@ -2192,7 +2257,7 @@ function RecommendPage({ saunas, currentUser }) {
                     ? <div style={{ color: "#5a5a6a", fontSize: 12, lineHeight: 1.6 }}>同じ施設を2つ以上評価した仲間がまだいません。評価する施設が増えると出てきます。</div>
                     : model.sims.map(s => (
                         <div key={s.key} style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 8 }}>
-                          <span style={{ width: 84, fontSize: 12, color: "#E8EDF2", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", flexShrink: 0 }}>👤 {s.name}</span>
+                          <span onClick={() => pc.openProfile(s.name, s.key)} style={{ width: 84, fontSize: 12, color: "#E8EDF2", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", flexShrink: 0, cursor: "pointer", textDecoration: "underline dotted #45454e", textUnderlineOffset: 3 }}>👤 {s.name}</span>
                           <div style={{ flex: 1, height: 8, background: "#1a1a22", borderRadius: 4, overflow: "hidden" }}>
                             <div style={{ width: Math.round(s.sim * 100) + "%", height: "100%", background: s.sim >= 0.7 ? "#5adf9a" : s.sim >= 0.5 ? "#d9b46a" : "#e05858" }}/>
                           </div>
@@ -2205,6 +2270,401 @@ function RecommendPage({ saunas, currentUser }) {
         </div>
       )}
     </div>
+  );
+}
+
+// ===== プロフィール（傾向分析・マイベスト3・行きたい・制覇マップ・相性） =====
+const ProfileCtx = React.createContext({ openProfile: () => {}, profiles: [], wishlist: [], toggleWish: () => {}, wishReady: false });
+
+async function dbFetchProfiles() {
+  let res = await fetch(USERS_API + "?select=id,name,best3,wishlist", { headers: DB_HEADERS });
+  if (res.ok) return { list: await res.json(), cols: true };
+  res = await fetch(USERS_API + "?select=id,name", { headers: DB_HEADERS });
+  if (!res.ok) throw new Error(res.status);
+  return { list: await res.json(), cols: false };
+}
+
+const PREF_TILE_POS = {
+  "北海道":[9,0],"青森県":[9,1],"秋田県":[8,2],"岩手県":[9,2],"山形県":[8,3],"宮城県":[9,3],
+  "石川県":[6,4],"富山県":[7,4],"新潟県":[8,4],"福島県":[9,4],
+  "福井県":[5,5],"岐阜県":[6,5],"長野県":[7,5],"群馬県":[8,5],"栃木県":[9,5],"茨城県":[10,5],
+  "島根県":[2,6],"鳥取県":[3,6],"京都府":[4,6],"滋賀県":[5,6],"愛知県":[6,6],"山梨県":[7,6],"埼玉県":[8,6],"東京都":[9,6],"千葉県":[10,6],
+  "山口県":[0,7],"広島県":[1,7],"岡山県":[2,7],"兵庫県":[3,7],"大阪府":[4,7],"奈良県":[5,7],"三重県":[6,7],"静岡県":[7,7],"神奈川県":[8,7],
+  "佐賀県":[-1,8],"福岡県":[0,8],"大分県":[1,8],"愛媛県":[2,8],"香川県":[3,8],"和歌山県":[4,8],
+  "長崎県":[-1,9],"熊本県":[0,9],"宮崎県":[1,9],"高知県":[2,9],"徳島県":[3,9],
+  "鹿児島県":[0,10],"沖縄県":[-1,11],
+};
+function prefShort(p) { return p === "北海道" ? "北海" : p.slice(0, -1); }
+
+function PrefTileMap({ counts }) {
+  return (
+    <div style={{ display: "grid", gridTemplateColumns: "repeat(12,minmax(0,1fr))", gap: 3 }}>
+      {Object.keys(PREF_TILE_POS).map(p => {
+        const n = counts[p] || 0;
+        return (
+          <div key={p} title={p + (n ? "：" + n + "施設" : "")}
+            style={{ gridColumn: PREF_TILE_POS[p][0] + 2, gridRow: PREF_TILE_POS[p][1] + 1, aspectRatio: "1", borderRadius: 5, display: "flex", alignItems: "center", justifyContent: "center",
+              fontSize: prefShort(p).length >= 3 ? 7 : 9, fontWeight: 700, letterSpacing: "-0.05em", whiteSpace: "nowrap", overflow: "hidden", minWidth: 0,
+              background: n >= 3 ? "#2e8fa8" : n >= 1 ? "#4AB8D4" : "#26262c", color: n > 0 ? "#0e2229" : "#45454e", border: "1px solid " + (n > 0 ? "#4AB8D4" : "#2e2e36") }}>
+            {prefShort(p)}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function analyzePerson(saunas, who) {
+  const isMine = s => (who.id && s.user_id === who.id) || s.author === who.name;
+  const mine = saunas.filter(isMine);
+  const byFac = {};
+  mine.forEach(s => { const f = s.name.trim(); (byFac[f] = byFac[f] || []).push(s); });
+  const facs = Object.keys(byFac);
+  const prefOf = {}, typeOf = {};
+  saunas.forEach(s => { const f = s.name.trim(); if (s.prefecture && !prefOf[f]) prefOf[f] = s.prefecture; if (s.facility_type && !typeOf[f]) typeOf[f] = s.facility_type; });
+
+  const fscore = {}, cat = {};
+  CATEGORIES.forEach(c => { cat[c.key] = 0; });
+  facs.forEach(f => {
+    const es = byFac[f], fc = {};
+    CATEGORIES.forEach(c => { fc[c.key] = es.reduce((a, e) => a + (e.scores[c.key] || 0), 0) / es.length; });
+    fscore[f] = { cat: fc, overall: avg(fc) };
+    CATEGORIES.forEach(c => { cat[c.key] += fc[c.key]; });
+  });
+  if (facs.length) CATEGORIES.forEach(c => { cat[c.key] /= facs.length; });
+
+  // 同じ施設を評価した他の人との比較
+  const othersCat = {}, myCommon = {};
+  CATEGORIES.forEach(c => { othersCat[c.key] = 0; myCommon[c.key] = 0; });
+  let on = 0;
+  facs.forEach(f => {
+    const os = saunas.filter(s => s.name.trim() === f && !isMine(s));
+    if (!os.length) return;
+    on++;
+    CATEGORIES.forEach(c => {
+      othersCat[c.key] += os.reduce((a, e) => a + (e.scores[c.key] || 0), 0) / os.length;
+      myCommon[c.key] += fscore[f].cat[c.key];
+    });
+  });
+  if (on) CATEGORIES.forEach(c => { othersCat[c.key] /= on; myCommon[c.key] /= on; });
+
+  const prefCounts = {};
+  facs.forEach(f => { const p = prefOf[f]; if (p) prefCounts[p] = (prefCounts[p] || 0) + 1; });
+  const typeCounts = {};
+  facs.forEach(f => { const t = typeOf[f]; if (t) typeCounts[t] = (typeCounts[t] || 0) + 1; });
+  const avgScore = mine.length ? mine.reduce((a, s) => a + avg(s.scores), 0) / mine.length : 0;
+
+  // 評価を左右する項目（5施設以上）
+  let corr = null;
+  if (facs.length >= 5) {
+    corr = CATEGORIES.map(c => {
+      const xs = facs.map(f => fscore[f].cat[c.key]);
+      const ys = facs.map(f => avg(Object.fromEntries(CATEGORIES.filter(k => k.key !== c.key).map(k => [k.key, fscore[f].cat[k.key]]))));
+      return { key: c.key, r: pearson(xs, ys) };
+    }).filter(x => x.r != null).sort((a, b) => b.r - a.r);
+  }
+
+  // 特徴の文章
+  const tend = [];
+  let typeLabel = "";
+  if (facs.length) {
+    const sorted = CATEGORIES.map(c => ({ c, v: cat[c.key] })).sort((a, b) => b.v - a.v);
+    const hi = sorted[0], lo = sorted[sorted.length - 1];
+    tend.push("👍 高めに付ける項目：" + hi.c.icon + hi.c.label + "（平均" + hi.v.toFixed(1) + "）");
+    if (hi.v - lo.v >= 0.3) tend.push("🤔 低めに付ける項目：" + lo.c.icon + lo.c.label + "（平均" + lo.v.toFixed(1) + "）");
+    if (on > 0) {
+      const diffs = CATEGORIES.map(c => ({ c, d: myCommon[c.key] - othersCat[c.key] })).sort((a, b) => b.d - a.d);
+      const up = diffs.filter(x => x.d >= 0.3).slice(0, 2), down = diffs.filter(x => x.d <= -0.3).slice(-2).reverse();
+      if (up.length) tend.push("⬆️ 仲間より甘め：" + up.map(x => x.c.icon + x.c.label).join("・"));
+      if (down.length) tend.push("⬇️ 仲間より辛め：" + down.map(x => x.c.icon + x.c.label).join("・"));
+      const od = avg(myCommon) - avg(othersCat);
+      tend.push(od >= 0.2 ? "😊 全体に仲間より甘口（+" + od.toFixed(1) + "）" : od <= -0.2 ? "🧐 全体に仲間より辛口（" + od.toFixed(1) + "）" : "⚖️ 仲間とほぼ同じ感覚で評価");
+      const top2 = diffs.slice(0, 2).filter(x => x.d > 0.1);
+      if (top2.length) typeLabel = top2.map(x => x.c.icon + x.c.label).join(" × ") + " に高得点をつけがち";
+    }
+    if (!typeLabel) typeLabel = sorted.slice(0, 2).map(x => x.c.icon + x.c.label).join(" × ") + " に高得点をつけがち";
+    const tk = Object.keys(typeCounts).sort((a, b) => typeCounts[b] - typeCounts[a])[0];
+    if (tk && facs.length >= 3) { const t = FACILITY_TYPES.find(x => x.key === tk); if (t) tend.push(t.icon + " 行く施設は" + t.label + "が中心（" + Math.round(typeCounts[tk] / facs.length * 100) + "%）"); }
+    const vt = {}; mine.forEach(s => { if (s.visit_time) vt[s.visit_time] = (vt[s.visit_time] || 0) + 1; });
+    const vk = Object.keys(vt).sort((a, b) => vt[b] - vt[a])[0];
+    if (vk && Object.values(vt).reduce((a, b) => a + b, 0) >= 3) { const t = TIME_SLOTS.find(x => x.key === vk); if (t) tend.push("🕐 よく行く時間帯：" + t.label); }
+    if (corr && corr[0] && corr[0].r > 0.3) { const k = CATEGORIES.find(c => c.key === corr[0].key); tend.push("🎯 総合評価を左右しやすい項目：" + k.icon + k.label); }
+  }
+  return { mine, facs, fscore, cat, othersCat: on ? othersCat : null, prefCounts, typeCounts, avgScore, corr, tend, typeLabel, prefOf };
+}
+
+function compatibility(a, b, profA, profB) {
+  const common = Object.keys(a.fscore).filter(f => b.fscore[f]);
+  let sim = null;
+  if (common.length >= 2) {
+    const d = common.reduce((s, f) => s + Math.abs(a.fscore[f].overall - b.fscore[f].overall), 0) / common.length;
+    sim = Math.max(0, 1 - d / 2.5);
+  }
+  const bestA = ((profA && profA.best3) || []).map(x => x.name), bestB = ((profB && profB.best3) || []).map(x => x.name);
+  const wishA = (profA && profA.wishlist) || [], wishB = (profB && profB.wishlist) || [];
+  return {
+    sim, n: common.length,
+    sharedBest: bestA.filter(n => bestB.includes(n)),
+    sharedWish: wishA.filter(n => wishB.includes(n)),
+    theyLoved: Object.keys(b.fscore).filter(f => b.fscore[f].overall >= 4 && !a.fscore[f]).slice(0, 4),
+  };
+}
+
+function exportMyCsv(entries, name) {
+  const header = ["施設名", "総合", ...CATEGORIES.map(c => c.label), "訪問時間帯", "メモ", "評価日"];
+  const esc = v => '"' + String(v == null ? "" : v).replace(/"/g, '""') + '"';
+  const rows = entries.map(s => [s.name, avg(s.scores).toFixed(2), ...CATEGORIES.map(c => s.scores[c.key] || ""), (TIME_SLOTS.find(t => t.key === s.visit_time) || {}).label || "", s.note || "", new Date(s.created_at).toLocaleDateString("ja-JP")]);
+  const csv = "﻿" + [header, ...rows].map(r => r.map(esc).join(",")).join("\r\n");
+  const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+  const a = document.createElement("a"); a.href = url; a.download = "totonlog_" + name + ".csv";
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1500);
+}
+
+function Best3Editor({ options, value, ready, onSave }) {
+  const toSlots = v => [0, 1, 2].map(i => (v && v[i]) ? { name: v[i].name || "", comment: v[i].comment || "" } : { name: "", comment: "" });
+  const [slots, setSlots] = useState(() => toSlots(value));
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState("");
+  const key = JSON.stringify(value || []);
+  useEffect(() => { setSlots(toSlots(value)); }, [key]);
+  if (!ready) return <div style={{ color: "#8888a0", fontSize: 12, lineHeight: 1.7 }}>マイベスト3を使うには、Supabaseの準備（SQLの実行）が必要です。</div>;
+  const medals = ["🥇", "🥈", "🥉"];
+  const setSlot = (i, patch) => setSlots(p => p.map((s, k) => k === i ? { ...s, ...patch } : s));
+  const save = async () => {
+    const seen = new Set(); const arr = [];
+    slots.forEach(s => { if (s.name && !seen.has(s.name)) { seen.add(s.name); arr.push({ name: s.name, comment: s.comment.trim() }); } });
+    setBusy(true); setMsg("");
+    const ok = await onSave(arr);
+    setBusy(false); setMsg(ok ? "✅ 保存しました" : "");
+  };
+  return (
+    <div>
+      {options.length === 0 && <div style={{ color: "#5a5a6a", fontSize: 12, marginBottom: 8 }}>評価した施設から選べます。まず施設を評価してください。</div>}
+      {slots.map((s, i) => (
+        <div key={i} style={{ background: "#1a1a22", borderRadius: 10, padding: "9px 10px", marginBottom: 8 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6 }}>
+            <span style={{ fontSize: 20 }}>{medals[i]}</span>
+            <select value={s.name} onChange={e => setSlot(i, { name: e.target.value })}
+              style={{ flex: 1, minWidth: 0, background: "#26262c", border: "1.5px solid #35353e", borderRadius: 8, padding: "9px 10px", color: s.name ? "#E8EDF2" : "#5a5a6a", outline: "none" }}>
+              <option value="">（未設定）</option>
+              {options.map(n => <option key={n} value={n}>{n}</option>)}
+            </select>
+          </div>
+          <input value={s.comment} maxLength={40} onChange={e => setSlot(i, { comment: e.target.value })} placeholder="ひとこと（推しポイント・40字まで）"
+            style={{ width: "100%", background: "#26262c", border: "1.5px solid #35353e", borderRadius: 8, padding: "8px 10px", color: "#E8EDF2", outline: "none" }}/>
+        </div>
+      ))}
+      <button onClick={save} disabled={busy}
+        style={{ width: "100%", padding: "11px", background: busy ? "#2a2a2e" : "linear-gradient(135deg,#4AB8D4,#2e8fa8)", border: "none", borderRadius: 8, color: busy ? "#5a5a6a" : "#fff", fontSize: 14, fontWeight: 700, cursor: busy ? "default" : "pointer" }}>
+        {busy ? "保存中…" : "マイベスト3を保存"}
+      </button>
+      {msg && <div style={{ color: "#5adf9a", fontSize: 12, marginTop: 6, textAlign: "center" }}>{msg}</div>}
+    </div>
+  );
+}
+
+function WishlistPanel({ saunas, myFacs }) {
+  const pc = React.useContext(ProfileCtx);
+  const [q, setQ] = useState("");
+  const groups = groupByFacility(saunas);
+  const allNames = groups.map(g => g.name.trim());
+  const wish = pc.wishlist;
+  const qq = q.trim().toLowerCase();
+  const sugg = qq ? allNames.filter(n => n.toLowerCase().includes(qq) && !wish.includes(n)).slice(0, 6) : [];
+  const exact = allNames.some(n => n === q.trim()) || wish.includes(q.trim());
+  if (!pc.wishReady) return <div style={{ color: "#8888a0", fontSize: 12, lineHeight: 1.7, padding: "20px 4px" }}>「行きたい」リストを使うには、Supabaseの準備（SQLの実行）が必要です。</div>;
+  const add = async n => { await pc.toggleWish(n); setQ(""); };
+  return (
+    <div>
+      <div style={{ position: "relative", marginBottom: 12 }}>
+        <input value={q} onChange={e => setQ(e.target.value)} placeholder="行きたい施設を検索して追加…"
+          style={{ width: "100%", background: "#26262c", border: "1.5px solid #35353e", borderRadius: 8, padding: "10px 12px", color: "#E8EDF2", outline: "none" }}/>
+        {qq && (
+          <div style={{ marginTop: 6, background: "#26262c", border: "1px solid #35353e", borderRadius: 8, overflow: "hidden" }}>
+            {sugg.map(n => <button key={n} onClick={() => add(n)} style={{ display: "block", width: "100%", textAlign: "left", padding: "10px 12px", background: "none", border: "none", borderBottom: "1px solid #2e2e36", color: "#E8EDF2", fontSize: 14, cursor: "pointer" }}>🎯 {n}</button>)}
+            {!exact && <button onClick={() => add(q.trim())} style={{ display: "block", width: "100%", textAlign: "left", padding: "10px 12px", background: "none", border: "none", color: "#4AB8D4", fontSize: 14, cursor: "pointer" }}>＋「{q.trim()}」を新しく追加</button>}
+          </div>
+        )}
+      </div>
+      {wish.length === 0
+        ? <div style={{ textAlign: "center", padding: "36px 20px", color: "#5a5a6a", fontSize: 13, lineHeight: 1.7 }}><div style={{ fontSize: 36, marginBottom: 8 }}>🎯</div>行きたい施設がありません。ランキングやおすすめからも登録できます。</div>
+        : <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+            {wish.map(n => {
+              const g = groups.find(x => x.name.trim() === n);
+              const visited = myFacs.includes(n);
+              const others = pc.profiles.filter(p => p.wishlist && p.wishlist.includes(n) && p.id !== (pc.me && pc.me.id)).map(p => p.name);
+              return (
+                <div key={n} style={{ background: "#26262c", border: "1px solid #2e2e36", borderRadius: 12, padding: "11px 12px", display: "flex", alignItems: "center", gap: 10 }}>
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                      <span style={{ color: "#E8EDF2", fontWeight: 700, fontSize: 14, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: "100%" }}>{n}</span>
+                      {visited && <span style={{ background: "#1a2a1a", border: "1px solid #2a5a2a", color: "#5adf9a", borderRadius: 20, padding: "1px 8px", fontSize: 10, fontWeight: 700 }}>✅ 行きました</span>}
+                    </div>
+                    <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 4, alignItems: "center" }}>
+                      {g && g.prefecture && <span style={{ background: "#1a2a3a", border: "1px solid #2a4a6a", borderRadius: 20, padding: "1px 8px", fontSize: 10, color: "#4AB8D4" }}>📍 {g.prefecture}</span>}
+                      {g && <span style={{ color: "#8888a0", fontSize: 11 }}>仲間の評価 {avg(g.scores).toFixed(1)}</span>}
+                      {!g && <span style={{ color: "#5a5a6a", fontSize: 11 }}>まだ誰も評価していません</span>}
+                    </div>
+                    {others.length > 0 && <div style={{ color: "#d9b46a", fontSize: 11, marginTop: 4 }}>🙌 {others.join("・")}さんも行きたい</div>}
+                  </div>
+                  <button onClick={() => pc.toggleWish(n)} style={{ background: "#1a1a22", border: "1px solid #35353e", borderRadius: 8, padding: "6px 10px", color: "#8888a0", fontSize: 12, cursor: "pointer", flexShrink: 0 }}>外す</button>
+                </div>
+              );
+            })}
+          </div>}
+    </div>
+  );
+}
+
+function ProfileBody({ who, saunas, profile, profiles, viewer, isSelf, editor }) {
+  const pc = React.useContext(ProfileCtx);
+  const [showEditor, setShowEditor] = useState(false);
+  const A = analyzePerson(saunas, who);
+  const viewerA = isSelf ? A : analyzePerson(saunas, viewer);
+  const viewerProf = profiles.find(p => p.id === viewer.id) || null;
+  const comp = isSelf ? null : compatibility(viewerA, A, viewerProf, profile);
+  const best3 = (profile && profile.best3) || [];
+  const wish = (profile && profile.wishlist) || [];
+  const medals = ["🥇", "🥈", "🥉"];
+  const card = { background: "#26262c", border: "1px solid #2e2e36", borderRadius: 14, padding: "12px", marginBottom: 12 };
+  const h = { color: "#E8EDF2", fontWeight: 700, fontSize: 14, marginBottom: 8 };
+  const prefDone = Object.keys(A.prefCounts).length;
+
+  return (
+    <div>
+      {!isSelf && (
+        <div style={{ ...card, background: "linear-gradient(135deg,#1a2a3a,#1a1a2a)", border: "1px solid #2a4a6a" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 12 }}>
+            <div style={{ width: 48, height: 48, borderRadius: "50%", background: "linear-gradient(135deg,#4AB8D4,#2e8fa8)", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 20, fontWeight: 800, color: "#fff", flexShrink: 0 }}>{who.name.charAt(0)}</div>
+            <div style={{ minWidth: 0 }}>
+              <div style={{ fontSize: 18, fontWeight: 800, color: "#E8EDF2", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{who.name}</div>
+              {A.typeLabel && <div style={{ color: "#8ab0c0", fontSize: 11, marginTop: 2 }}>{A.typeLabel}</div>}
+            </div>
+          </div>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(4,1fr)", gap: 6 }}>
+            {[{ l: "制覇施設", v: A.facs.length }, { l: "評価件数", v: A.mine.length }, { l: "平均", v: A.mine.length ? A.avgScore.toFixed(1) : "—" }, { l: "制覇県", v: prefDone + "/47" }].map(s => (
+              <div key={s.l} style={{ background: "#1C1C1E", borderRadius: 10, padding: "8px 2px", textAlign: "center" }}>
+                <div style={{ color: "#4AB8D4", fontSize: 15, fontWeight: 800 }}>{s.v}</div>
+                <div style={{ color: "#5a5a6a", fontSize: 9, marginTop: 2 }}>{s.l}</div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {comp && (
+        <div style={card}>
+          <div style={h}>🤝 あなたとの相性</div>
+          {comp.sim != null
+            ? <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6 }}>
+                <div style={{ flex: 1, height: 10, background: "#1a1a22", borderRadius: 5, overflow: "hidden" }}>
+                  <div style={{ width: Math.round(comp.sim * 100) + "%", height: "100%", background: comp.sim >= 0.7 ? "#5adf9a" : comp.sim >= 0.5 ? "#d9b46a" : "#e05858" }}/>
+                </div>
+                <span style={{ color: "#E8EDF2", fontWeight: 800, fontSize: 15 }}>{Math.round(comp.sim * 100)}%</span>
+              </div>
+            : null}
+          <div style={{ color: "#8888a0", fontSize: 11, lineHeight: 1.7 }}>
+            {comp.sim != null ? "共通して評価した" + comp.n + "施設での、点の付け方の近さです。" : "共通して評価した施設が2つ未満のため、点の付け方の相性はまだ出せません。"}
+          </div>
+          {comp.sharedBest.length > 0 && <div style={{ color: "#d9b46a", fontSize: 12, marginTop: 6 }}>🏅 マイベスト3が一致：{comp.sharedBest.join("・")}</div>}
+          {comp.sharedWish.length > 0 && <div style={{ color: "#d9b46a", fontSize: 12, marginTop: 4 }}>🎯 同じ「行きたい」：{comp.sharedWish.join("・")}</div>}
+          {comp.theyLoved.length > 0 && <div style={{ color: "#4AB8D4", fontSize: 12, marginTop: 4 }}>✨ この人が★4以上で、あなたが未評価：{comp.theyLoved.join("・")}</div>}
+        </div>
+      )}
+
+      <div style={card}>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 8 }}>
+          <div style={{ color: "#E8EDF2", fontWeight: 700, fontSize: 14 }}>🏅 マイベスト3</div>
+          {isSelf && <button onClick={() => setShowEditor(s => !s)} style={{ background: "#1a1a22", border: "1px solid #35353e", borderRadius: 20, padding: "4px 12px", color: "#4AB8D4", fontSize: 11, fontWeight: 700, cursor: "pointer" }}>{showEditor ? "閉じる" : "✏️ 編集"}</button>}
+        </div>
+        {best3.length === 0
+          ? <div style={{ color: "#5a5a6a", fontSize: 12, lineHeight: 1.6 }}>{isSelf ? "まだ設定されていません。「編集」から、お気に入りの3施設を選べます。" : "まだ設定されていません"}</div>
+          : best3.map((b, i) => {
+              const fs = A.fscore[b.name];
+              return (
+                <div key={b.name} style={{ display: "flex", alignItems: "center", gap: 10, background: "#1a1a22", borderRadius: 10, padding: "8px 10px", marginBottom: 6 }}>
+                  <span style={{ fontSize: 22 }}>{medals[i]}</span>
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ color: "#E8EDF2", fontWeight: 700, fontSize: 14, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{b.name}</div>
+                    {b.comment && <div style={{ color: "#9a9ab8", fontSize: 12, marginTop: 2, wordBreak: "break-word" }}>「{b.comment}」</div>}
+                  </div>
+                  {fs && <span style={{ background: "#1C1C1E", borderRadius: 20, padding: "2px 9px", color: "#4AB8D4", fontSize: 12, fontWeight: 700, flexShrink: 0 }}>{fs.overall.toFixed(1)}</span>}
+                </div>
+              );
+            })}
+        {isSelf && showEditor && <div style={{ marginTop: 10 }}>{editor}</div>}
+      </div>
+
+      <div style={card}>
+        <div style={h}>🧬 評価の特徴・傾向</div>
+        {A.facs.length === 0
+          ? <div style={{ color: "#5a5a6a", fontSize: 12 }}>評価が投稿されると、傾向がここに出ます</div>
+          : <>
+              {isSelf && A.typeLabel && <div style={{ background: "#1a2a3a", border: "1px solid #2a4a6a", borderRadius: 10, padding: "8px 10px", color: "#9ac8d8", fontSize: 12, fontWeight: 700, marginBottom: 8 }}>{A.typeLabel}</div>}
+              <RadarChart series={[...(A.othersCat ? [{ values: A.othersCat, color: "#C8956A", dash: true }] : []), { values: A.cat, color: "#4AB8D4" }]}/>
+              <div style={{ display: "flex", justifyContent: "center", gap: 14, fontSize: 11, color: "#8888a0", marginTop: 2, marginBottom: 8 }}>
+                <span><span style={{ color: "#4AB8D4" }}>━</span> {isSelf ? "あなた" : who.name}</span>
+                {A.othersCat && <span><span style={{ color: "#C8956A" }}>┅</span> 仲間の平均（同じ施設）</span>}
+              </div>
+              {A.tend.map((t, i) => <div key={i} style={{ color: "#c8c8d8", fontSize: 12, lineHeight: 1.8 }}>{t}</div>)}
+              {A.facs.length < 5 && <div style={{ color: "#45454e", fontSize: 10, marginTop: 6 }}>※ 評価が5施設以上になると、より詳しい傾向が出ます（今：{A.facs.length}施設）</div>}
+            </>}
+      </div>
+
+      <div style={card}>
+        <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", marginBottom: 8 }}>
+          <div style={{ color: "#E8EDF2", fontWeight: 700, fontSize: 14 }}>🗾 都道府県 制覇マップ</div>
+          <div style={{ color: "#4AB8D4", fontWeight: 800, fontSize: 14 }}>{prefDone}<span style={{ color: "#5a5a6a", fontSize: 11, fontWeight: 600 }}> / 47</span></div>
+        </div>
+        <PrefTileMap counts={A.prefCounts}/>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 10 }}>
+          {PREF_REGIONS.map(r => {
+            const n = r.prefs.filter(p => A.prefCounts[p]).length;
+            return <span key={r.label} style={{ background: n === r.prefs.length ? "#1a2a1a" : "#1a1a22", border: "1px solid " + (n === r.prefs.length ? "#2a5a2a" : "#2e2e36"), borderRadius: 20, padding: "3px 9px", fontSize: 11, color: n === r.prefs.length ? "#5adf9a" : "#8888a0" }}>{r.label} {n}/{r.prefs.length}</span>;
+          })}
+        </div>
+        <div style={{ color: "#45454e", fontSize: 10, marginTop: 8 }}>※ 都道府県が登録されている施設だけが対象です。色が濃いほど（3施設以上）たくさん行った県です。</div>
+      </div>
+
+      {!isSelf && (
+        <div style={card}>
+          <div style={h}>🎯 行きたい施設</div>
+          {wish.length === 0
+            ? <div style={{ color: "#5a5a6a", fontSize: 12 }}>まだありません</div>
+            : <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>{wish.map(n => <span key={n} style={{ background: "#1a1a22", border: "1px solid #2e2e36", borderRadius: 20, padding: "3px 10px", fontSize: 12, color: "#c8c8d8" }}>{n}</span>)}</div>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ProfileModal({ target, saunas, profiles, viewer, onClose }) {
+  const prof = profiles.find(p => (target.id && p.id === target.id) || p.name === target.name) || null;
+  const who = { id: (prof && prof.id) || target.id || null, name: (prof && prof.name) || target.name };
+  const isSelf = (who.id && who.id === viewer.id) || who.name === viewer.name;
+  return (
+    <div className="modal-wrap" onClick={onClose}>
+      <div className="modal-box" style={{ background: "#1C1C1E", maxWidth: 520 }} onClick={e => e.stopPropagation()}>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 12 }}>
+          <div style={{ color: "#E8EDF2", fontWeight: 800, fontSize: 16 }}>👤 {who.name}さんのプロフィール</div>
+          <button onClick={onClose} style={{ background: "none", border: "none", color: "#8888a0", fontSize: 20, cursor: "pointer" }}>✕</button>
+        </div>
+        <ProfileBody who={who} saunas={saunas} profile={prof} profiles={profiles} viewer={viewer} isSelf={!!isSelf}/>
+      </div>
+    </div>
+  );
+}
+
+function WishButton({ name, style }) {
+  const pc = React.useContext(ProfileCtx);
+  if (!pc.wishReady) return null;
+  const on = pc.wishlist.includes(name);
+  return (
+    <button onClick={() => pc.toggleWish(name)}
+      style={{ padding: "8px 10px", background: on ? "#2a2418" : "#1a1a22", border: "1px solid " + (on ? "#5a4a20" : "#35353e"), borderRadius: 8, color: on ? "#d9b46a" : "#8888a0", fontSize: 12, fontWeight: 700, cursor: "pointer", ...style }}>
+      {on ? "🎯 行きたい登録済み" : "🎯 行きたい"}
+    </button>
   );
 }
 
@@ -2230,6 +2690,9 @@ function App() {
   const [notifOpen,    setNotifOpen]    = useState(false);
   const [notifSnap,    setNotifSnap]    = useState(EPOCH);
   const [focus,        setFocus]        = useState(null);
+  const [profiles,     setProfiles]     = useState([]);
+  const [profileCols,  setProfileCols]  = useState(false);
+  const [profileTarget,setProfileTarget]= useState(null);
   const isAdmin = !!currentUser && ADMIN_NAMES.includes(currentUser.name);
   const isMineEntry = (e) => !!currentUser && !!e && (e.user_id === currentUser.id || e.author === currentUser.name);
 
@@ -2256,6 +2719,10 @@ function App() {
     })();
   },[]);
 
+  const loadProfiles=useCallback(async()=>{
+    try{const r=await dbFetchProfiles();setProfiles(r.list);setProfileCols(r.cols);}
+    catch(e){}
+  },[]);
   const loadComments=useCallback(async()=>{
     try{const d=await dbFetchComments();setComments(d);setCommentsReady(true);}
     catch(e){setCommentsReady(false);}
@@ -2268,7 +2735,7 @@ function App() {
     try{const d=await dbFetch();setSaunas(d);setLoadError(null);}
     catch(e){console.error(e);setLoadError(e.message);}
     finally{setLoading(false);}
-    loadComments(); loadChat();
+    loadComments(); loadChat(); loadProfiles();
   },[]);
 
   useEffect(()=>{
@@ -2403,6 +2870,31 @@ function App() {
     finally{setSaving(false);}
   };
 
+  const saveProfileField=async(patch)=>{
+    try{
+      await dbUpdateUser(currentUser.id,patch);
+      setProfiles(p=>p.some(x=>x.id===currentUser.id)?p.map(x=>x.id===currentUser.id?{...x,...patch}:x):[...p,{id:currentUser.id,name:currentUser.name,...patch}]);
+      return true;
+    }catch(e){showToast("保存に失敗しました（Supabaseの準備が必要かもしれません）","error");return false;}
+  };
+  const handleSaveBest3=(arr)=>saveProfileField({best3:arr});
+  const handleToggleWish=async(name)=>{
+    const mp=profiles.find(x=>x.id===currentUser.id);
+    const cur=(mp&&mp.wishlist)||[];
+    const next=cur.includes(name)?cur.filter(x=>x!==name):[...cur,name];
+    const ok=await saveProfileField({wishlist:next});
+    if(ok) showToast(cur.includes(name)?"行きたいリストから外しました":"🎯 行きたいリストに追加しました");
+  };
+  const handleChangePin=async(oldPin,newPin)=>{
+    try{
+      const u=await dbFetchUser(currentUser.name);
+      if(!u||u.pin!==oldPin) return "現在のPINが違います";
+      await dbUpdateUser(currentUser.id,{pin:newPin});
+      showToast("✅ PINを変更しました");
+      return "";
+    }catch(e){return "変更に失敗しました: "+e.message;}
+  };
+
   const handleAddComment=async(entry,text)=>{
     const row={id:genId(),room_id:ROOM_ID,entry_id:entry.id,user_id:currentUser.id,author:currentUser.name,body:text,created_at:new Date().toISOString()};
     try{const ins=await apiInsertRow(COMMENTS_API,row);setComments(p=>[...p,ins[0]||row]);return true;}
@@ -2470,6 +2962,7 @@ function App() {
     setFocus({name:en.name,entryId:en.id,t:Date.now()});
     setPage("ranking");
   };
+  const ctxValue={openProfile:(name,id)=>setProfileTarget({name,id}),profiles,me:currentUser,wishlist:((profiles.find(x=>x.id===currentUser.id)||{}).wishlist)||[],toggleWish:handleToggleWish,wishReady:profileCols};
   const tabs=[
     {key:"rate",   icon:"⭐", text:editTarget?"編集中":"評価"},
     {key:"ranking",icon:"🏆", text:"ランキング"},
@@ -2480,6 +2973,7 @@ function App() {
   ];
 
   return (
+    <ProfileCtx.Provider value={ctxValue}>
     <div style={{minHeight:"100vh"}}>
       <div style={{background:"linear-gradient(180deg,#1a1a20,#1C1C1E)",borderBottom:"1px solid #26262c",padding:"12px 14px 0",position:"sticky",top:0,zIndex:10,overflowX:"hidden",width:"100%"}}>
         <div style={{maxWidth:520,margin:"0 auto"}}>
@@ -2518,11 +3012,13 @@ function App() {
         {page==="reco"&&<RecommendPage saunas={saunas} currentUser={currentUser}/>}
         {page==="chat"&&<ChatPage messages={chatMsgs} currentUser={currentUser} onSend={handleSendChat} onDelete={handleDeleteChat} ready={chatReady}/>}
         {page==="map"&&<MapPage saunas={saunas} onBackfill={handleBackfillLocations}/>}
-        {page==="mypage"&&<MyPage currentUser={currentUser} saunas={saunas} onLogout={handleLogout} onUpdateEntry={handleUpdateEntry} onDelete={handleDelete} onRename={handleRename} onClaim={handleClaimEntries} saving={saving} comments={comments} onAddComment={handleAddComment} onDeleteComment={handleDeleteComment}/>}
+        {page==="mypage"&&<MyPage currentUser={currentUser} saunas={saunas} onLogout={handleLogout} onUpdateEntry={handleUpdateEntry} onDelete={handleDelete} onRename={handleRename} onClaim={handleClaimEntries} saving={saving} comments={comments} onAddComment={handleAddComment} onDeleteComment={handleDeleteComment} onSaveBest3={handleSaveBest3} onChangePin={handleChangePin}/>}
       </div>
       {notifOpen&&<NotificationPanel items={notifItems} saunas={saunas} seenSnap={notifSnap} ready={commentsReady} onGo={goNotif} onClose={()=>setNotifOpen(false)}/>}
+      {profileTarget&&<ProfileModal target={profileTarget} saunas={saunas} profiles={profiles} viewer={currentUser} onClose={()=>setProfileTarget(null)}/>}
       <Toast msg={toast.msg} type={toast.type}/>
     </div>
+    </ProfileCtx.Provider>
   );
 }
 
