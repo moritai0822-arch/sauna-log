@@ -281,6 +281,28 @@ function FacilityTypeBadge({ typeKey }) {
   return <span style={{display:"inline-flex",alignItems:"center",gap:3,background:"#2a2a3a",border:"1px solid #3a3a50",borderRadius:20,padding:"2px 9px",fontSize:10,color:"#9a9ab8",fontWeight:600,whiteSpace:"nowrap",flexShrink:0}}>{t.icon} {t.label}</span>;
 }
 
+const SESSION_KEY = "totonlog_user";
+function loadSession() {
+  try { const u = localStorage.getItem(SESSION_KEY); if (u) return JSON.parse(u); } catch {}
+  try { const u = sessionStorage.getItem(SESSION_KEY); if (u) return JSON.parse(u); } catch {}
+  return null;
+}
+function saveSession(user) {
+  const slim = { id: user.id, name: user.name };   // PINは端末に保存しない
+  try { localStorage.setItem(SESSION_KEY, JSON.stringify(slim)); } catch {}
+  try { sessionStorage.removeItem(SESSION_KEY); } catch {}
+}
+function clearSession() {
+  try { localStorage.removeItem(SESSION_KEY); } catch {}
+  try { sessionStorage.removeItem(SESSION_KEY); } catch {}
+}
+async function dbFetchUserById(id) {
+  const res = await fetch(USERS_API + "?id=eq." + encodeURIComponent(id), { headers: DB_HEADERS });
+  if (!res.ok) throw new Error(res.status);
+  const data = await res.json();
+  return data[0] || null;
+}
+
 function LoginPage({ onLogin }) {
   const [mode,    setMode]    = useState("login"); // "login" | "register"
   const [name,    setName]    = useState("");
@@ -338,19 +360,19 @@ function LoginPage({ onLogin }) {
           ))}
         </div>
 
-        <div style={{display:"flex",flexDirection:"column",gap:14}}>
+        <form onSubmit={e=>{e.preventDefault();if(!loading)(mode==="login"?handleLogin():handleRegister());}} style={{display:"flex",flexDirection:"column",gap:14}}>
           <div>
             <label style={{display:"block",color:"#8888a0",fontSize:11,fontWeight:600,letterSpacing:"0.08em",marginBottom:6,textTransform:"uppercase"}}>なまえ</label>
-            <input value={name} onChange={e=>setName(e.target.value)} placeholder="例：サウナ太郎" style={inputStyle}/>
+            <input name="username" id="totonlog-username" autoComplete="username" autoCapitalize="none" autoCorrect="off" value={name} onChange={e=>setName(e.target.value)} placeholder="例：サウナ太郎" style={inputStyle}/>
           </div>
           <div>
             <label style={{display:"block",color:"#8888a0",fontSize:11,fontWeight:600,letterSpacing:"0.08em",marginBottom:6,textTransform:"uppercase"}}>PINコード（4桁）</label>
-            <input type="password" inputMode="numeric" maxLength={4} value={pin} onChange={e=>setPin(e.target.value.replace(/\D/g,"").slice(0,4))} placeholder="••••" style={inputStyle}/>
+            <input type="password" name="password" id="totonlog-password" autoComplete={mode==="login"?"current-password":"new-password"} inputMode="numeric" maxLength={4} value={pin} onChange={e=>setPin(e.target.value.replace(/\D/g,"").slice(0,4))} placeholder="••••" style={inputStyle}/>
           </div>
           {mode==="register"&&(
             <div>
               <label style={{display:"block",color:"#8888a0",fontSize:11,fontWeight:600,letterSpacing:"0.08em",marginBottom:6,textTransform:"uppercase"}}>PINコード（確認）</label>
-              <input type="password" inputMode="numeric" maxLength={4} value={pin2} onChange={e=>setPin2(e.target.value.replace(/\D/g,"").slice(0,4))} placeholder="••••" style={inputStyle}/>
+              <input type="password" name="password-confirm" autoComplete="new-password" inputMode="numeric" maxLength={4} value={pin2} onChange={e=>setPin2(e.target.value.replace(/\D/g,"").slice(0,4))} placeholder="••••" style={inputStyle}/>
             </div>
           )}
           {error&&<div style={{padding:"8px 14px",background:"#2a1a1a",border:"1px solid #5a2a2a",borderRadius:8,color:"#e05858",fontSize:13}}>{error}</div>}
@@ -359,11 +381,11 @@ function LoginPage({ onLogin }) {
               💡 過去に「{name||"あなたの名前"}」で投稿した評価は自動的に紐付けられます
             </div>
           )}
-          <button onClick={mode==="login"?handleLogin:handleRegister} disabled={loading}
+          <button type="submit" disabled={loading}
             style={{padding:"15px",background:loading?"#2a2a2e":"linear-gradient(135deg,#4AB8D4,#2e8fa8)",border:"none",borderRadius:12,color:loading?"#5a5a6a":"#fff",fontSize:16,fontWeight:700,cursor:loading?"not-allowed":"pointer",transition:"all 0.3s",marginTop:4}}>
             {loading?"処理中…":mode==="login"?"ログイン":"アカウントを作成"}
           </button>
-        </div>
+        </form>
       </div>
     </div>
   );
@@ -2195,7 +2217,7 @@ function App() {
   const [saving,      setSaving]      = useState(false);
   const [toast,       setToast]       = useState({msg:"",type:"ok"});
   const [currentUser, setCurrentUser] = useState(()=>{
-    try { const u=sessionStorage.getItem("totonlog_user"); return u?JSON.parse(u):null; } catch{ return null; }
+    return loadSession();
   });
   const pollRef = useRef(null);
   const EPOCH = "1970-01-01T00:00:00Z";
@@ -2215,12 +2237,24 @@ function App() {
 
   const handleLogin=(user)=>{
     setCurrentUser(user);
-    try { sessionStorage.setItem("totonlog_user",JSON.stringify(user)); } catch{}
+    saveSession(user);
   };
   const handleLogout=()=>{
     setCurrentUser(null);
-    try { sessionStorage.removeItem("totonlog_user"); } catch{}
+    clearSession();
   };
+
+  // 保存済みログインの確認（アカウントが消えていたらログアウト／名前が変わっていたら更新）
+  useEffect(()=>{
+    if(!currentUser) return;
+    (async()=>{
+      try{
+        const u=await dbFetchUserById(currentUser.id);
+        if(!u){setCurrentUser(null);clearSession();}
+        else if(u.name!==currentUser.name){const nu={id:u.id,name:u.name};setCurrentUser(nu);saveSession(nu);}
+      }catch{}
+    })();
+  },[]);
 
   const loadComments=useCallback(async()=>{
     try{const d=await dbFetchComments();setComments(d);setCommentsReady(true);}
@@ -2350,7 +2384,7 @@ function App() {
       try{await apiPatchWhere(CHAT_API,"user_id=eq."+encodeURIComponent(currentUser.id),{author:newName});setChatMsgs(p=>p.map(x=>x.user_id===currentUser.id?{...x,author:newName}:x));}catch{}
       const updated={...currentUser,name:newName};
       setCurrentUser(updated);
-      try{sessionStorage.setItem("totonlog_user",JSON.stringify(updated));}catch{}
+      saveSession(updated);
       showToast("✅ 名前を変更しました！");
     }catch(e){showToast("名前変更失敗: "+e.message,"error");}
     finally{setSaving(false);}
