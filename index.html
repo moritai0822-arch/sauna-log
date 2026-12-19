@@ -785,6 +785,7 @@ function RankingPage({ saunas, onDelete, onUpdateEntry, onUpdateFacility, saving
   const [searchQuery,        setSearchQuery]        = useState("");
   const [searchResult,       setSearchResult]       = useState(null);
   const [searchCandidates,   setSearchCandidates]   = useState([]);
+  const [infoFilter,          setInfoFilter]         = useState([]);
   const itemRefs = useRef({});
   const [confirmFacDel, setConfirmFacDel] = useState(null);
   const pc = React.useContext(ProfileCtx);
@@ -794,7 +795,7 @@ function RankingPage({ saunas, onDelete, onUpdateEntry, onUpdateFacility, saving
     if(!focus) return;
     const g = groupByFacility(saunas).find(x=>x.name.trim()===focus.name.trim());
     const nm = g ? g.name : focus.name;
-    setFacilityFilter("all"); setPrefFilter([]); setSearchResult(null);
+    setFacilityFilter("all"); setPrefFilter([]); setInfoFilter([]); setSearchResult(null);
     setExpandedName(nm);
     setTimeout(()=>{ const el=itemRefs.current[nm]; if(el&&el.scrollIntoView) el.scrollIntoView({behavior:"smooth",block:"start"}); },300);
   },[focus]);
@@ -809,7 +810,8 @@ function RankingPage({ saunas, onDelete, onUpdateEntry, onUpdateFacility, saving
 
   const filtered = grouped
     .filter(s=>facilityFilter==="all"||s.facility_type===facilityFilter)
-    .filter(s=>prefFilter.length===0||prefFilter.includes(s.prefecture));
+    .filter(s=>prefFilter.length===0||prefFilter.includes(s.prefecture))
+    .filter(s=>passInfoFilters(pc.infoMap[s.name.trim()],infoFilter));
 
   const sorted = [...filtered].sort((a,b)=>{
     const va=customAvg(a.scores,isAllMode?null:selectedKeys);
@@ -961,6 +963,16 @@ function RankingPage({ saunas, onDelete, onUpdateEntry, onUpdateFacility, saving
         )}
       </div>
 
+      {/* 施設情報で絞り込み */}
+      <div style={{marginBottom:12}}>
+        <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:8}}>
+          <div style={{color:"#8888a0",fontSize:12,fontWeight:600,letterSpacing:"0.06em"}}>🏷 施設情報で絞り込み</div>
+          {infoFilter.length>0&&<button onClick={()=>setInfoFilter([])} style={{background:"none",border:"none",cursor:"pointer",color:"#5a5a6a",fontSize:12,textDecoration:"underline"}}>リセット</button>}
+        </div>
+        <InfoFilterChips value={infoFilter} onChange={setInfoFilter}/>
+        {infoFilter.length>0&&<div style={{color:"#5a5a6a",fontSize:10,marginTop:6}}>※ 情報が入力されている施設だけが対象です</div>}
+      </div>
+
       {/* 評価項目絞り込み */}
       <div style={{marginBottom:18}}>
         <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:8}}>
@@ -1048,7 +1060,8 @@ function RankingPage({ saunas, onDelete, onUpdateEntry, onUpdateFacility, saving
                         🌐 公式HP
                       </a>}
                     </div>
-                    <div style={{padding:"4px 15px 14px"}}>
+                    <FacilityInfoBlock name={sauna.name.trim()}/>
+                    <div style={{padding:"10px 15px 14px"}}>
                       <div style={{color:"#5a5a6a",fontSize:11,fontWeight:600,letterSpacing:"0.06em",textTransform:"uppercase",marginBottom:10}}>
                         {sauna._count>1?"各評価者の詳細":"評価の詳細"}
                       </div>
@@ -1493,6 +1506,7 @@ function buildPinHtml(g, score) {
 }
 
 function MapPage({ saunas, onBackfill }) {
+  const pc = React.useContext(ProfileCtx);
   const mapDivRef   = useRef(null);
   const mapRef      = useRef(null);
   const pinsRef     = useRef([]);
@@ -1692,6 +1706,7 @@ function MapPage({ saunas, onBackfill }) {
                     return <span key={cat.key} className="cat-score-item" style={{ color: "#8888a0" }}>{cat.icon}{typeof val === "number" ? val.toFixed(selected._count > 1 ? 1 : 0) : "—"}</span>;
                   })}
                 </div>
+                {pc.infoMap[selected.name.trim()] && <div style={{ marginTop: 6 }}><FacilityInfoChips info={pc.infoMap[selected.name.trim()]}/></div>}
                 {selected.address && <div style={{ color: "#5a5a6a", fontSize: 11, marginTop: 4, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>📍 {selected.address}</div>}
                 <div style={{ color: "#5a5a6a", fontSize: 10, marginTop: 2 }}>{selected._count}件の評価</div>
               </div>
@@ -2043,6 +2058,7 @@ function RecommendPage({ saunas, currentUser }) {
   const [maxKm, setMaxKm] = useState(0);
   const [sortMode, setSortMode] = useState("score");
   const pc = React.useContext(ProfileCtx);
+  const [infoFilter, setInfoFilter] = useState([]);
 
   const model = buildRecoModel(saunas, currentUser, pc.profiles);
   const moodKeys = [...new Set(MOODS.filter(m => moods.includes(m.key)).flatMap(m => m.cats))];
@@ -2069,7 +2085,8 @@ function RecommendPage({ saunas, currentUser }) {
     const score = moodKeys.length ? moodKeys.reduce((a, k) => a + it.cat[k], 0) / moodKeys.length : it.overall;
     const dist = loc && typeof it.group.lat === "number" ? distanceKm(loc.lat, loc.lng, it.group.lat, it.group.lng) : null;
     return { ...it, score, dist };
-  }).filter(it => typeFilter === "all" || it.group.facility_type === typeFilter);
+  }).filter(it => typeFilter === "all" || it.group.facility_type === typeFilter)
+    .filter(it => passInfoFilters(pc.infoMap[it.name], infoFilter));
   if (loc && maxKm > 0) list = list.filter(it => it.dist != null && it.dist <= maxKm);
   list.sort((a, b) => sortMode === "near" && loc ? ((a.dist == null ? 1e9 : a.dist) - (b.dist == null ? 1e9 : b.dist)) : (b.score - a.score) || (b.nRaters - a.nRaters));
 
@@ -2108,6 +2125,9 @@ function RecommendPage({ saunas, currentUser }) {
             {MOODS.map(m => <button key={m.key} style={chip(moods.includes(m.key))} onClick={() => toggleMood(m.key)}>{m.label}</button>)}
           </div>
 
+          <div style={{ color: "#8888a0", fontSize: 11, fontWeight: 600, marginBottom: 6 }}>施設情報で絞り込み</div>
+          <div style={{ marginBottom: 10 }}><InfoFilterChips value={infoFilter} onChange={setInfoFilter}/></div>
+          {infoFilter.length > 0 && <div style={{ color: "#5a5a6a", fontSize: 10, marginBottom: 8 }}>※ 情報が入力されている施設だけが対象です</div>}
           <div style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center", marginBottom: 8 }}>
             <button style={chip(typeFilter === "all")} onClick={() => setTypeFilter("all")}>すべて</button>
             {FACILITY_TYPES.map(t => <button key={t.key} style={chip(typeFilter === t.key)} onClick={() => setTypeFilter(t.key)}>{t.icon} {t.label}</button>)}
@@ -2152,6 +2172,7 @@ function RecommendPage({ saunas, currentUser }) {
                           {it.dist != null && <span style={{ color: "#8888a0", fontSize: 10 }}>現在地から {it.dist < 10 ? it.dist.toFixed(1) : Math.round(it.dist)}km</span>}
                           {confBadge(it)}
                         </div>
+                        {pc.infoMap[it.name] && <div style={{ marginBottom: 4 }}><FacilityInfoChips info={pc.infoMap[it.name]}/></div>}
                         <div className="cat-scores">
                           {CATEGORIES.map(c => (
                             <span key={c.key} className="cat-score-item" style={{ color: moodKeys.includes(c.key) ? "#C8956A" : "#5a5a6a", fontWeight: moodKeys.includes(c.key) ? 700 : 400 }}>{c.icon}{it.cat[c.key].toFixed(1)}</span>
@@ -2277,7 +2298,7 @@ function RecommendPage({ saunas, currentUser }) {
 }
 
 // ===== プロフィール（傾向分析・マイベスト3・行きたい・制覇マップ・相性） =====
-const ProfileCtx = React.createContext({ openProfile: () => {}, profiles: [], wishlist: [], toggleWish: () => {}, wishReady: false });
+const ProfileCtx = React.createContext({ openProfile: () => {}, profiles: [], wishlist: [], toggleWish: () => {}, wishReady: false, infoMap: {}, openInfo: () => {}, infoReady: false });
 
 async function dbFetchProfiles() {
   let res = await fetch(USERS_API + "?select=id,name,best3,wishlist", { headers: DB_HEADERS });
@@ -2671,6 +2692,150 @@ function WishButton({ name, style }) {
   );
 }
 
+// ===== 施設情報（サウナ室温度・水風呂温度・整い椅子など） =====
+const FACILITY_INFO_API = SUPABASE_URL + "/rest/v1/facility_info";
+const LOYLY_OPTIONS = [
+  { key: "self",    label: "セルフロウリュ" },
+  { key: "auto",    label: "オートロウリュ" },
+  { key: "aufguss", label: "熱波・アウフグース" },
+];
+const INFO_FILTERS = [
+  { key: "water16",  label: "💧 水風呂16℃以下",   test: i => i.water_temp != null && i.water_temp <= 16 },
+  { key: "sauna90",  label: "🔥 サ室90℃以上",     test: i => i.sauna_temp != null && i.sauna_temp >= 90 },
+  { key: "chairs10", label: "🪑 整い椅子10脚以上", test: i => i.chairs != null && i.chairs >= 10 },
+  { key: "outdoor",  label: "🌳 外気浴あり",       test: i => i.outdoor === "yes" },
+  { key: "loyly",    label: "♨️ ロウリュあり",     test: i => !!i.loyly },
+];
+function passInfoFilters(info, keys) {
+  if (!keys.length) return true;
+  if (!info) return false;
+  return keys.every(k => { const f = INFO_FILTERS.find(x => x.key === k); return f && f.test(info); });
+}
+
+async function dbFetchInfo() {
+  const rows = await apiGetList(FACILITY_INFO_API + "?order=name.asc");
+  const map = {}; rows.forEach(r => { map[r.name] = r; });
+  return map;
+}
+async function dbUpsertInfo(row) {
+  const res = await fetch(FACILITY_INFO_API + "?on_conflict=name", {
+    method: "POST",
+    headers: { ...DB_HEADERS, "Prefer": "resolution=merge-duplicates,return=representation" },
+    body: JSON.stringify(row),
+  });
+  if (!res.ok) throw new Error(res.status + ": " + await res.text());
+  return res.json();
+}
+
+function hasAnyInfo(i) {
+  return !!i && (i.sauna_temp != null || i.water_temp != null || i.chairs != null || !!i.loyly || !!i.outdoor || i.price != null);
+}
+
+function FacilityInfoChips({ info }) {
+  if (!hasAnyInfo(info)) return null;
+  const chip = (t, k) => <span key={k} style={{ background: "#1a1a22", border: "1px solid #2e2e36", borderRadius: 20, padding: "2px 9px", fontSize: 11, color: "#c8c8d8", whiteSpace: "nowrap" }}>{t}</span>;
+  const out = [];
+  if (info.sauna_temp != null) out.push(chip("🔥 サ室 " + info.sauna_temp + "℃", "s"));
+  if (info.water_temp != null) out.push(chip("💧 水風呂 " + info.water_temp + "℃", "w"));
+  if (info.chairs != null) out.push(chip("🪑 整い椅子 " + info.chairs + "脚", "c"));
+  if (info.loyly) out.push(chip("♨️ " + info.loyly.split(",").map(k => (LOYLY_OPTIONS.find(o => o.key === k) || {}).label).filter(Boolean).join("・"), "l"));
+  if (info.outdoor === "yes") out.push(chip("🌳 外気浴あり", "o")); else if (info.outdoor === "no") out.push(chip("外気浴なし", "o"));
+  if (info.price != null) out.push(chip("💴 " + Number(info.price).toLocaleString() + "円", "p"));
+  return <div style={{ display: "flex", flexWrap: "wrap", gap: 5 }}>{out}</div>;
+}
+
+function FacilityInfoBlock({ name }) {
+  const pc = React.useContext(ProfileCtx);
+  const info = pc.infoMap[name];
+  return (
+    <div style={{ padding: "12px 15px 2px" }}>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 8 }}>
+        <div style={{ color: "#5a5a6a", fontSize: 11, fontWeight: 600, letterSpacing: "0.06em" }}>🏷 施設情報</div>
+        <button onClick={() => pc.openInfo(name)} style={{ background: "#1a1a22", border: "1px solid #35353e", borderRadius: 20, padding: "4px 12px", color: "#4AB8D4", fontSize: 11, fontWeight: 700, cursor: "pointer" }}>
+          {hasAnyInfo(info) ? "✏️ 更新する" : "＋ 入力する"}
+        </button>
+      </div>
+      {hasAnyInfo(info)
+        ? <>
+            <FacilityInfoChips info={info}/>
+            {info.updated_by && <div style={{ color: "#45454e", fontSize: 10, marginTop: 6 }}>最終更新：{info.updated_by}さん</div>}
+          </>
+        : <div style={{ color: "#5a5a6a", fontSize: 12 }}>まだ情報がありません。知っている人が入力すると、みんなに共有されます。</div>}
+    </div>
+  );
+}
+
+function FacilityInfoModal({ name, info, ready, onSave, onClose }) {
+  const s = v => (v == null ? "" : String(v));
+  const [sauna, setSauna] = useState(s(info && info.sauna_temp));
+  const [water, setWater] = useState(s(info && info.water_temp));
+  const [chairs, setChairs] = useState(s(info && info.chairs));
+  const [price, setPrice] = useState(s(info && info.price));
+  const [loyly, setLoyly] = useState(info && info.loyly ? info.loyly.split(",") : []);
+  const [outdoor, setOutdoor] = useState((info && info.outdoor) || "");
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const num = (v, min, max, label, int) => {
+    if (v.trim() === "") return { val: null };
+    const n = Number(v);
+    if (isNaN(n) || n < min || n > max || (int && !Number.isInteger(n))) return { err: label + "は" + min + "〜" + max + (int ? "の整数" : "") + "で入力してください" };
+    return { val: n };
+  };
+  const save = async () => {
+    const a = num(sauna, 30, 150, "サウナ室の温度"), b = num(water, 0, 40, "水風呂の温度"), c = num(chairs, 0, 300, "整い椅子の数", true), d = num(price, 0, 100000, "料金", true);
+    const e = a.err || b.err || c.err || d.err;
+    if (e) { setErr(e); return; }
+    setErr(""); setBusy(true);
+    const ok = await onSave(name, { sauna_temp: a.val, water_temp: b.val, chairs: c.val, price: d.val, loyly: loyly.join(","), outdoor });
+    setBusy(false);
+    if (ok) onClose();
+  };
+  const inp = { width: "100%", background: "#26262c", border: "1.5px solid #35353e", borderRadius: 8, padding: "10px 12px", color: "#E8EDF2", outline: "none" };
+  const lab = { color: "#8888a0", fontSize: 11, fontWeight: 600, marginBottom: 4 };
+  const chip = on => ({ padding: "7px 12px", borderRadius: 20, fontSize: 12, fontWeight: 600, cursor: "pointer", border: "1.5px solid " + (on ? "#4AB8D4" : "#35353e"), background: on ? "#4AB8D420" : "#1C1C1E", color: on ? "#4AB8D4" : "#8888a0" });
+  return (
+    <div className="modal-wrap" onClick={onClose}>
+      <div className="modal-box" style={{ background: "#1C1C1E" }} onClick={e => e.stopPropagation()}>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 4 }}>
+          <div style={{ color: "#E8EDF2", fontWeight: 800, fontSize: 16, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>🏷 {name}</div>
+          <button onClick={onClose} style={{ background: "none", border: "none", color: "#8888a0", fontSize: 20, cursor: "pointer" }}>✕</button>
+        </div>
+        <div style={{ color: "#5a5a6a", fontSize: 11, marginBottom: 14, lineHeight: 1.6 }}>分かる項目だけでOKです。空欄は「不明」として扱います。仲間みんなの共有情報なので、実際に行って確認した内容を入力してください。</div>
+        {!ready && <div style={{ background: "#2a2418", border: "1px solid #5a4a20", borderRadius: 8, padding: "8px 12px", color: "#d9b46a", fontSize: 12, marginBottom: 12, lineHeight: 1.6 }}>保存するには、Supabaseの準備（テーブル作成）が必要です。</div>}
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, marginBottom: 12 }}>
+          <div><div style={lab}>🔥 サウナ室の温度（℃）</div><input inputMode="decimal" value={sauna} onChange={e => setSauna(e.target.value)} placeholder="例：90" style={inp}/></div>
+          <div><div style={lab}>💧 水風呂の温度（℃）</div><input inputMode="decimal" value={water} onChange={e => setWater(e.target.value)} placeholder="例：16" style={inp}/></div>
+          <div><div style={lab}>🪑 整い椅子の数（脚）</div><input inputMode="numeric" value={chairs} onChange={e => setChairs(e.target.value)} placeholder="例：10" style={inp}/></div>
+          <div><div style={lab}>💴 料金の目安（円）</div><input inputMode="numeric" value={price} onChange={e => setPrice(e.target.value)} placeholder="例：1500" style={inp}/></div>
+        </div>
+        <div style={lab}>♨️ ロウリュ（複数選択可）</div>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 12 }}>
+          {LOYLY_OPTIONS.map(o => <button key={o.key} style={chip(loyly.includes(o.key))} onClick={() => setLoyly(p => p.includes(o.key) ? p.filter(x => x !== o.key) : [...p, o.key])}>{o.label}</button>)}
+        </div>
+        <div style={lab}>🌳 外気浴スペース</div>
+        <div style={{ display: "flex", gap: 6, marginBottom: 14 }}>
+          {[{ k: "yes", l: "あり" }, { k: "no", l: "なし" }, { k: "", l: "不明" }].map(o => <button key={o.k} style={chip(outdoor === o.k)} onClick={() => setOutdoor(o.k)}>{o.l}</button>)}
+        </div>
+        {err && <div style={{ color: "#e05858", fontSize: 12, marginBottom: 8 }}>{err}</div>}
+        <button onClick={save} disabled={busy || !ready}
+          style={{ width: "100%", padding: "13px", background: busy || !ready ? "#2a2a2e" : "linear-gradient(135deg,#4AB8D4,#2e8fa8)", border: "none", borderRadius: 10, color: busy || !ready ? "#5a5a6a" : "#fff", fontSize: 15, fontWeight: 700, cursor: busy || !ready ? "default" : "pointer" }}>
+          {busy ? "保存中…" : "保存する"}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function InfoFilterChips({ value, onChange }) {
+  const chip = on => ({ padding: "6px 11px", borderRadius: 20, fontSize: 12, fontWeight: 600, cursor: "pointer", whiteSpace: "nowrap", border: "1px solid " + (on ? "#4AB8D4" : "#35353e"), background: on ? "#1a2a3a" : "#26262c", color: on ? "#4AB8D4" : "#8888a0" });
+  return (
+    <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+      {INFO_FILTERS.map(f => <button key={f.key} style={chip(value.includes(f.key))} onClick={() => onChange(value.includes(f.key) ? value.filter(x => x !== f.key) : [...value, f.key])}>{f.label}</button>)}
+    </div>
+  );
+}
+
 function App() {
   const [page,        setPage]        = useState("rate");
   const [saunas,      setSaunas]      = useState([]);
@@ -2696,6 +2861,9 @@ function App() {
   const [profiles,     setProfiles]     = useState([]);
   const [profileCols,  setProfileCols]  = useState(false);
   const [profileTarget,setProfileTarget]= useState(null);
+  const [infoMap,      setInfoMap]      = useState({});
+  const [infoReady,    setInfoReady]    = useState(false);
+  const [infoTarget,   setInfoTarget]   = useState(null);
   const isAdmin = !!currentUser && ADMIN_NAMES.includes(currentUser.name);
   const isMineEntry = (e) => !!currentUser && !!e && (e.user_id === currentUser.id || e.author === currentUser.name);
 
@@ -2722,6 +2890,10 @@ function App() {
     })();
   },[]);
 
+  const loadInfo=useCallback(async()=>{
+    try{const m=await dbFetchInfo();setInfoMap(m);setInfoReady(true);}
+    catch(e){setInfoReady(false);}
+  },[]);
   const loadProfiles=useCallback(async()=>{
     try{const r=await dbFetchProfiles();setProfiles(r.list);setProfileCols(r.cols);}
     catch(e){}
@@ -2738,7 +2910,7 @@ function App() {
     try{const d=await dbFetch();setSaunas(d);setLoadError(null);}
     catch(e){console.error(e);setLoadError(e.message);}
     finally{setLoading(false);}
-    loadComments(); loadChat(); loadProfiles();
+    loadComments(); loadChat(); loadProfiles(); loadInfo();
   },[]);
 
   useEffect(()=>{
@@ -2898,6 +3070,16 @@ function App() {
     }catch(e){return "変更に失敗しました: "+e.message;}
   };
 
+  const handleSaveInfo=async(name,fields)=>{
+    const row={name,...fields,updated_by:currentUser.name,updated_at:new Date().toISOString()};
+    try{
+      const r=await dbUpsertInfo(row);
+      setInfoMap(p=>({...p,[name]:(r&&r[0])||row}));
+      showToast("🏷 施設情報を保存しました");
+      return true;
+    }catch(e){showToast("保存に失敗しました（Supabaseの準備が必要かもしれません）","error");return false;}
+  };
+
   const handleAddComment=async(entry,text)=>{
     const row={id:genId(),room_id:ROOM_ID,entry_id:entry.id,user_id:currentUser.id,author:currentUser.name,body:text,created_at:new Date().toISOString()};
     try{const ins=await apiInsertRow(COMMENTS_API,row);setComments(p=>[...p,ins[0]||row]);return true;}
@@ -2965,7 +3147,7 @@ function App() {
     setFocus({name:en.name,entryId:en.id,t:Date.now()});
     setPage("ranking");
   };
-  const ctxValue={openProfile:(name,id)=>setProfileTarget({name,id}),profiles,me:currentUser,wishlist:((profiles.find(x=>x.id===currentUser.id)||{}).wishlist)||[],toggleWish:handleToggleWish,wishReady:profileCols};
+  const ctxValue={openProfile:(name,id)=>setProfileTarget({name,id}),profiles,me:currentUser,wishlist:((profiles.find(x=>x.id===currentUser.id)||{}).wishlist)||[],toggleWish:handleToggleWish,wishReady:profileCols,infoMap,infoReady,openInfo:(name)=>setInfoTarget(name)};
   const tabs=[
     {key:"rate",   icon:"⭐", text:editTarget?"編集中":"評価"},
     {key:"ranking",icon:"🏆", text:"ランキング"},
@@ -3018,6 +3200,7 @@ function App() {
         {page==="mypage"&&<MyPage currentUser={currentUser} saunas={saunas} onLogout={handleLogout} onUpdateEntry={handleUpdateEntry} onDelete={handleDelete} onRename={handleRename} onClaim={handleClaimEntries} saving={saving} comments={comments} onAddComment={handleAddComment} onDeleteComment={handleDeleteComment} onSaveBest3={handleSaveBest3} onChangePin={handleChangePin}/>}
       </div>
       {notifOpen&&<NotificationPanel items={notifItems} saunas={saunas} seenSnap={notifSnap} ready={commentsReady} onGo={goNotif} onClose={()=>setNotifOpen(false)}/>}
+      {infoTarget&&<FacilityInfoModal name={infoTarget} info={infoMap[infoTarget]} ready={infoReady} onSave={handleSaveInfo} onClose={()=>setInfoTarget(null)}/>}
       {profileTarget&&<ProfileModal target={profileTarget} saunas={saunas} profiles={profiles} viewer={currentUser} onClose={()=>setProfileTarget(null)}/>}
       <Toast msg={toast.msg} type={toast.type}/>
     </div>
