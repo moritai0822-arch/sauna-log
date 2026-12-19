@@ -598,6 +598,11 @@ function EditEntryModal({ entry, onSave, onSaveFacility, onClose, saving }) {
 }
 
 function RatingPage({ onSave, editTarget, onCancelEdit, saving, allSaunas, currentUser }) {
+  const pcInfo = React.useContext(ProfileCtx);
+  const [infoForm,  setInfoForm]  = useState(infoToForm(null));
+  const [infoDirty, setInfoDirty] = useState(false);
+  const [showInfo,  setShowInfo]  = useState(false);
+  const setInfoFormD = (fn) => { setInfoDirty(true); setInfoForm(fn); };
   const empty = Object.fromEntries(CATEGORIES.map(c=>[c.key,0]));
   const [name,          setName]         = useState(editTarget?editTarget.name:"");
   const [facilityType,  setFacilityType] = useState(editTarget?(editTarget.facility_type||""):"");
@@ -630,6 +635,16 @@ function RatingPage({ onSave, editTarget, onCancelEdit, saving, allSaunas, curre
     }
   },[editTarget?editTarget.id:null]);
 
+  useEffect(()=>{ setInfoDirty(false); },[editTarget?editTarget.id:null]);
+  const prevSaving=useRef(saving);
+  useEffect(()=>{ if(prevSaving.current&&!saving) setInfoDirty(false); prevSaving.current=saving; },[saving]);
+  useEffect(()=>{
+    if(infoDirty) return;
+    setInfoForm(infoToForm(pcInfo.infoMap[name.trim()]));
+  },[name,pcInfo.infoMap,infoDirty]);
+  const infoCheck = validateInfoForm(infoForm);
+  const infoHasInput = !infoFormIsBlank(infoForm);
+
   const handleSelectExisting = (selectedName, existing) => {
     setName(selectedName); setIsExisting(true);
     if (existing) {
@@ -654,7 +669,7 @@ function RatingPage({ onSave, editTarget, onCancelEdit, saving, allSaunas, curre
   };
 
   const overall = avg(scores);
-  const allFilled = name.trim() && facilityType && Object.values(scores).every(v=>v>0);
+  const allFilled = name.trim() && facilityType && Object.values(scores).every(v=>v>0) && !infoCheck.err;
   const iStyle = {width:"100%",background:"#26262c",border:"1.5px solid #35353e",borderRadius:10,color:"#E8EDF2",outline:"none",transition:"border-color 0.2s"};
 
   return (
@@ -754,6 +769,21 @@ function RatingPage({ onSave, editTarget, onCancelEdit, saving, allSaunas, curre
         ))}
       </div>
 
+      <div style={{marginTop:14,background:"#26262c",borderRadius:12,border:"1px solid #35353e",overflow:"hidden"}}>
+        <button onClick={()=>setShowInfo(v=>!v)} style={{width:"100%",display:"flex",alignItems:"center",justifyContent:"space-between",gap:8,padding:"13px 15px",background:"none",border:"none",cursor:"pointer",textAlign:"left"}}>
+          <span style={{color:"#E8EDF2",fontWeight:600,fontSize:14}}>🏷 施設情報を入力（任意）{infoHasInput&&<span style={{marginLeft:8,color:"#4AB8D4",fontSize:11,fontWeight:700}}>入力あり</span>}</span>
+          <span style={{color:"#8888a0",fontSize:12}}>{showInfo?"▲":"▼"}</span>
+        </button>
+        {showInfo&&(
+          <div style={{padding:"4px 15px 15px",borderTop:"1px solid #2e2e36"}}>
+            <div style={{color:"#5a5a6a",fontSize:11,margin:"10px 0 12px",lineHeight:1.6}}>温度・椅子の数などは仲間みんなの共有情報になります。分かる項目だけでOK。{pcInfo.infoMap[name.trim()]&&!infoDirty?"（登録済みの情報を表示中。変更した場合だけ上書きされます）":""}</div>
+            <FacilityInfoFields form={infoForm} setForm={setInfoFormD}/>
+            {infoCheck.err&&<div style={{color:"#e05858",fontSize:12,marginTop:10}}>{infoCheck.err}</div>}
+            {!pcInfo.infoReady&&infoHasInput&&<div style={{color:"#d9b46a",fontSize:11,marginTop:10}}>※ 施設情報用のテーブルが未作成だと、施設情報だけ保存されません（評価は保存されます）</div>}
+          </div>
+        )}
+      </div>
+
       <div style={{marginTop:14}}>
         <label style={{display:"block",color:"#8888a0",fontSize:12,fontWeight:600,letterSpacing:"0.08em",marginBottom:7,textTransform:"uppercase"}}>メモ（任意）</label>
         <textarea value={note} onChange={e=>setNote(e.target.value)} placeholder="感想や特記事項など..." rows={3}
@@ -763,7 +793,7 @@ function RatingPage({ onSave, editTarget, onCancelEdit, saving, allSaunas, curre
 
       <div style={{display:"flex",gap:10,marginTop:18}}>
         {editTarget&&<button onClick={onCancelEdit} style={{flex:1,padding:"14px",background:"#26262c",border:"1px solid #35353e",borderRadius:12,color:"#8888a0",fontSize:15,fontWeight:600,cursor:"pointer"}}>キャンセル</button>}
-        <button onClick={()=>allFilled&&!saving&&onSave({name:name.trim(),facility_type:facilityType,address,prefecture,homepage,lat,lng,scores,note,author:author.trim(),visit_time:visitTime,id:editTarget?editTarget.id:null})}
+        <button onClick={()=>allFilled&&!saving&&onSave({name:name.trim(),facility_type:facilityType,address,prefecture,homepage,lat,lng,scores,note,author:author.trim(),visit_time:visitTime,id:editTarget?editTarget.id:null,infoFields:(infoDirty&&infoHasInput&&infoCheck.fields)?infoCheck.fields:null})}
           disabled={!allFilled||saving}
           style={{flex:2,padding:"14px",background:!allFilled||saving?"#2a2a2e":"linear-gradient(135deg,#4AB8D4,#2e8fa8)",border:"none",borderRadius:12,color:!allFilled||saving?"#5a5a6a":"#fff",fontSize:16,fontWeight:700,cursor:!allFilled||saving?"not-allowed":"pointer",transition:"all 0.3s",boxShadow:allFilled&&!saving?"0 4px 20px #4AB8D430":"none"}}>
           {saving?"💾 保存中…":editTarget?"更新する":"このサウナを保存"}
@@ -785,7 +815,7 @@ function RankingPage({ saunas, onDelete, onUpdateEntry, onUpdateFacility, saving
   const [searchQuery,        setSearchQuery]        = useState("");
   const [searchResult,       setSearchResult]       = useState(null);
   const [searchCandidates,   setSearchCandidates]   = useState([]);
-  const [infoFilter,          setInfoFilter]         = useState([]);
+  const [infoFilter,          setInfoFilter]         = useState(EMPTY_INFO_FILTER);
   const itemRefs = useRef({});
   const [confirmFacDel, setConfirmFacDel] = useState(null);
   const pc = React.useContext(ProfileCtx);
@@ -795,7 +825,7 @@ function RankingPage({ saunas, onDelete, onUpdateEntry, onUpdateFacility, saving
     if(!focus) return;
     const g = groupByFacility(saunas).find(x=>x.name.trim()===focus.name.trim());
     const nm = g ? g.name : focus.name;
-    setFacilityFilter("all"); setPrefFilter([]); setInfoFilter([]); setSearchResult(null);
+    setFacilityFilter("all"); setPrefFilter([]); setInfoFilter(EMPTY_INFO_FILTER); setSearchResult(null);
     setExpandedName(nm);
     setTimeout(()=>{ const el=itemRefs.current[nm]; if(el&&el.scrollIntoView) el.scrollIntoView({behavior:"smooth",block:"start"}); },300);
   },[focus]);
@@ -967,10 +997,10 @@ function RankingPage({ saunas, onDelete, onUpdateEntry, onUpdateFacility, saving
       <div style={{marginBottom:12}}>
         <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:8}}>
           <div style={{color:"#8888a0",fontSize:12,fontWeight:600,letterSpacing:"0.06em"}}>🏷 施設情報で絞り込み</div>
-          {infoFilter.length>0&&<button onClick={()=>setInfoFilter([])} style={{background:"none",border:"none",cursor:"pointer",color:"#5a5a6a",fontSize:12,textDecoration:"underline"}}>リセット</button>}
+          {infoFilterActive(infoFilter)&&<button onClick={()=>setInfoFilter(EMPTY_INFO_FILTER)} style={{background:"none",border:"none",cursor:"pointer",color:"#5a5a6a",fontSize:12,textDecoration:"underline"}}>リセット</button>}
         </div>
-        <InfoFilterChips value={infoFilter} onChange={setInfoFilter}/>
-        {infoFilter.length>0&&<div style={{color:"#5a5a6a",fontSize:10,marginTop:6}}>※ 情報が入力されている施設だけが対象です</div>}
+        <InfoFilterPanel value={infoFilter} onChange={setInfoFilter}/>
+        {infoFilterActive(infoFilter)&&<div style={{color:"#5a5a6a",fontSize:10,marginTop:6}}>※ 情報が入力されている施設だけが対象です</div>}
       </div>
 
       {/* 評価項目絞り込み */}
@@ -2058,7 +2088,7 @@ function RecommendPage({ saunas, currentUser }) {
   const [maxKm, setMaxKm] = useState(0);
   const [sortMode, setSortMode] = useState("score");
   const pc = React.useContext(ProfileCtx);
-  const [infoFilter, setInfoFilter] = useState([]);
+  const [infoFilter, setInfoFilter] = useState(EMPTY_INFO_FILTER);
 
   const model = buildRecoModel(saunas, currentUser, pc.profiles);
   const moodKeys = [...new Set(MOODS.filter(m => moods.includes(m.key)).flatMap(m => m.cats))];
@@ -2126,8 +2156,8 @@ function RecommendPage({ saunas, currentUser }) {
           </div>
 
           <div style={{ color: "#8888a0", fontSize: 11, fontWeight: 600, marginBottom: 6 }}>施設情報で絞り込み</div>
-          <div style={{ marginBottom: 10 }}><InfoFilterChips value={infoFilter} onChange={setInfoFilter}/></div>
-          {infoFilter.length > 0 && <div style={{ color: "#5a5a6a", fontSize: 10, marginBottom: 8 }}>※ 情報が入力されている施設だけが対象です</div>}
+          <div style={{ marginBottom: 10 }}><InfoFilterPanel value={infoFilter} onChange={setInfoFilter}/></div>
+          {infoFilterActive(infoFilter) && <div style={{ color: "#5a5a6a", fontSize: 10, marginBottom: 8 }}>※ 情報が入力されている施設だけが対象です</div>}
           <div style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center", marginBottom: 8 }}>
             <button style={chip(typeFilter === "all")} onClick={() => setTypeFilter("all")}>すべて</button>
             {FACILITY_TYPES.map(t => <button key={t.key} style={chip(typeFilter === t.key)} onClick={() => setTypeFilter(t.key)}>{t.icon} {t.label}</button>)}
@@ -2699,19 +2729,6 @@ const LOYLY_OPTIONS = [
   { key: "auto",    label: "オートロウリュ" },
   { key: "aufguss", label: "熱波・アウフグース" },
 ];
-const INFO_FILTERS = [
-  { key: "water16",  label: "💧 水風呂16℃以下",   test: i => i.water_temp != null && i.water_temp <= 16 },
-  { key: "sauna90",  label: "🔥 サ室90℃以上",     test: i => i.sauna_temp != null && i.sauna_temp >= 90 },
-  { key: "chairs10", label: "🪑 整い椅子10脚以上", test: i => i.chairs != null && i.chairs >= 10 },
-  { key: "outdoor",  label: "🌳 外気浴あり",       test: i => i.outdoor === "yes" },
-  { key: "loyly",    label: "♨️ ロウリュあり",     test: i => !!i.loyly },
-];
-function passInfoFilters(info, keys) {
-  if (!keys.length) return true;
-  if (!info) return false;
-  return keys.every(k => { const f = INFO_FILTERS.find(x => x.key === k); return f && f.test(info); });
-}
-
 async function dbFetchInfo() {
   const rows = await apiGetList(FACILITY_INFO_API + "?order=name.asc");
   const map = {}; rows.forEach(r => { map[r.name] = r; });
@@ -2765,35 +2782,65 @@ function FacilityInfoBlock({ name }) {
   );
 }
 
-function FacilityInfoModal({ name, info, ready, onSave, onClose }) {
+// ----- 施設情報フォーム（モーダル・評価登録画面で共用） -----
+function infoToForm(info) {
   const s = v => (v == null ? "" : String(v));
-  const [sauna, setSauna] = useState(s(info && info.sauna_temp));
-  const [water, setWater] = useState(s(info && info.water_temp));
-  const [chairs, setChairs] = useState(s(info && info.chairs));
-  const [price, setPrice] = useState(s(info && info.price));
-  const [loyly, setLoyly] = useState(info && info.loyly ? info.loyly.split(",") : []);
-  const [outdoor, setOutdoor] = useState((info && info.outdoor) || "");
-  const [err, setErr] = useState("");
-  const [busy, setBusy] = useState(false);
-
+  return { sauna: s(info && info.sauna_temp), water: s(info && info.water_temp), chairs: s(info && info.chairs), price: s(info && info.price),
+           loyly: info && info.loyly ? info.loyly.split(",") : [], outdoor: (info && info.outdoor) || "" };
+}
+function infoFormIsBlank(f) {
+  return !f.sauna.trim() && !f.water.trim() && !f.chairs.trim() && !f.price.trim() && f.loyly.length === 0 && !f.outdoor;
+}
+function validateInfoForm(f) {
   const num = (v, min, max, label, int) => {
     if (v.trim() === "") return { val: null };
     const n = Number(v);
     if (isNaN(n) || n < min || n > max || (int && !Number.isInteger(n))) return { err: label + "は" + min + "〜" + max + (int ? "の整数" : "") + "で入力してください" };
     return { val: n };
   };
+  const a = num(f.sauna, 30, 150, "サウナ室の温度"), b = num(f.water, 0, 40, "水風呂の温度"), c = num(f.chairs, 0, 300, "整い椅子の数", true), d = num(f.price, 0, 100000, "料金", true);
+  const err = a.err || b.err || c.err || d.err;
+  if (err) return { err };
+  return { fields: { sauna_temp: a.val, water_temp: b.val, chairs: c.val, price: d.val, loyly: f.loyly.join(","), outdoor: f.outdoor } };
+}
+
+function FacilityInfoFields({ form, setForm }) {
+  const set = (k, v) => setForm(p => ({ ...p, [k]: v }));
+  const inp = { width: "100%", background: "#26262c", border: "1.5px solid #35353e", borderRadius: 8, padding: "10px 12px", color: "#E8EDF2", outline: "none", fontSize: 16 };
+  const lab = { color: "#8888a0", fontSize: 11, fontWeight: 600, marginBottom: 4 };
+  const chip = on => ({ padding: "7px 12px", borderRadius: 20, fontSize: 12, fontWeight: 600, cursor: "pointer", border: "1.5px solid " + (on ? "#4AB8D4" : "#35353e"), background: on ? "#4AB8D420" : "#1C1C1E", color: on ? "#4AB8D4" : "#8888a0" });
+  return (
+    <div>
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, marginBottom: 12 }}>
+        <div><div style={lab}>🔥 サウナ室の温度（℃）</div><input inputMode="decimal" value={form.sauna} onChange={e => set("sauna", e.target.value)} placeholder="例：90" style={inp}/></div>
+        <div><div style={lab}>💧 水風呂の温度（℃）</div><input inputMode="decimal" value={form.water} onChange={e => set("water", e.target.value)} placeholder="例：16" style={inp}/></div>
+        <div><div style={lab}>🪑 整い椅子の数（脚）</div><input inputMode="numeric" value={form.chairs} onChange={e => set("chairs", e.target.value)} placeholder="例：10" style={inp}/></div>
+        <div><div style={lab}>💴 料金の目安（円）</div><input inputMode="numeric" value={form.price} onChange={e => set("price", e.target.value)} placeholder="例：1500" style={inp}/></div>
+      </div>
+      <div style={lab}>♨️ ロウリュ（複数選択可）</div>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 12 }}>
+        {LOYLY_OPTIONS.map(o => <button key={o.key} style={chip(form.loyly.includes(o.key))} onClick={() => set("loyly", form.loyly.includes(o.key) ? form.loyly.filter(x => x !== o.key) : [...form.loyly, o.key])}>{o.label}</button>)}
+      </div>
+      <div style={lab}>🌳 外気浴スペース</div>
+      <div style={{ display: "flex", gap: 6 }}>
+        {[{ k: "yes", l: "あり" }, { k: "no", l: "なし" }, { k: "", l: "不明" }].map(o => <button key={o.k} style={chip(form.outdoor === o.k)} onClick={() => set("outdoor", o.k)}>{o.l}</button>)}
+      </div>
+    </div>
+  );
+}
+
+function FacilityInfoModal({ name, info, ready, onSave, onClose }) {
+  const [form, setForm] = useState(infoToForm(info));
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
   const save = async () => {
-    const a = num(sauna, 30, 150, "サウナ室の温度"), b = num(water, 0, 40, "水風呂の温度"), c = num(chairs, 0, 300, "整い椅子の数", true), d = num(price, 0, 100000, "料金", true);
-    const e = a.err || b.err || c.err || d.err;
-    if (e) { setErr(e); return; }
+    const v = validateInfoForm(form);
+    if (v.err) { setErr(v.err); return; }
     setErr(""); setBusy(true);
-    const ok = await onSave(name, { sauna_temp: a.val, water_temp: b.val, chairs: c.val, price: d.val, loyly: loyly.join(","), outdoor });
+    const ok = await onSave(name, v.fields);
     setBusy(false);
     if (ok) onClose();
   };
-  const inp = { width: "100%", background: "#26262c", border: "1.5px solid #35353e", borderRadius: 8, padding: "10px 12px", color: "#E8EDF2", outline: "none" };
-  const lab = { color: "#8888a0", fontSize: 11, fontWeight: 600, marginBottom: 4 };
-  const chip = on => ({ padding: "7px 12px", borderRadius: 20, fontSize: 12, fontWeight: 600, cursor: "pointer", border: "1.5px solid " + (on ? "#4AB8D4" : "#35353e"), background: on ? "#4AB8D420" : "#1C1C1E", color: on ? "#4AB8D4" : "#8888a0" });
   return (
     <div className="modal-wrap" onClick={onClose}>
       <div className="modal-box" style={{ background: "#1C1C1E" }} onClick={e => e.stopPropagation()}>
@@ -2803,20 +2850,7 @@ function FacilityInfoModal({ name, info, ready, onSave, onClose }) {
         </div>
         <div style={{ color: "#5a5a6a", fontSize: 11, marginBottom: 14, lineHeight: 1.6 }}>分かる項目だけでOKです。空欄は「不明」として扱います。仲間みんなの共有情報なので、実際に行って確認した内容を入力してください。</div>
         {!ready && <div style={{ background: "#2a2418", border: "1px solid #5a4a20", borderRadius: 8, padding: "8px 12px", color: "#d9b46a", fontSize: 12, marginBottom: 12, lineHeight: 1.6 }}>保存するには、Supabaseの準備（テーブル作成）が必要です。</div>}
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, marginBottom: 12 }}>
-          <div><div style={lab}>🔥 サウナ室の温度（℃）</div><input inputMode="decimal" value={sauna} onChange={e => setSauna(e.target.value)} placeholder="例：90" style={inp}/></div>
-          <div><div style={lab}>💧 水風呂の温度（℃）</div><input inputMode="decimal" value={water} onChange={e => setWater(e.target.value)} placeholder="例：16" style={inp}/></div>
-          <div><div style={lab}>🪑 整い椅子の数（脚）</div><input inputMode="numeric" value={chairs} onChange={e => setChairs(e.target.value)} placeholder="例：10" style={inp}/></div>
-          <div><div style={lab}>💴 料金の目安（円）</div><input inputMode="numeric" value={price} onChange={e => setPrice(e.target.value)} placeholder="例：1500" style={inp}/></div>
-        </div>
-        <div style={lab}>♨️ ロウリュ（複数選択可）</div>
-        <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 12 }}>
-          {LOYLY_OPTIONS.map(o => <button key={o.key} style={chip(loyly.includes(o.key))} onClick={() => setLoyly(p => p.includes(o.key) ? p.filter(x => x !== o.key) : [...p, o.key])}>{o.label}</button>)}
-        </div>
-        <div style={lab}>🌳 外気浴スペース</div>
-        <div style={{ display: "flex", gap: 6, marginBottom: 14 }}>
-          {[{ k: "yes", l: "あり" }, { k: "no", l: "なし" }, { k: "", l: "不明" }].map(o => <button key={o.k} style={chip(outdoor === o.k)} onClick={() => setOutdoor(o.k)}>{o.l}</button>)}
-        </div>
+        <div style={{ marginBottom: 14 }}><FacilityInfoFields form={form} setForm={setForm}/></div>
         {err && <div style={{ color: "#e05858", fontSize: 12, marginBottom: 8 }}>{err}</div>}
         <button onClick={save} disabled={busy || !ready}
           style={{ width: "100%", padding: "13px", background: busy || !ready ? "#2a2a2e" : "linear-gradient(135deg,#4AB8D4,#2e8fa8)", border: "none", borderRadius: 10, color: busy || !ready ? "#5a5a6a" : "#fff", fontSize: 15, fontWeight: 700, cursor: busy || !ready ? "default" : "pointer" }}>
@@ -2827,11 +2861,44 @@ function FacilityInfoModal({ name, info, ready, onSave, onClose }) {
   );
 }
 
-function InfoFilterChips({ value, onChange }) {
+// ----- 施設情報での絞り込み（5℃・5脚刻み） -----
+const SAUNA_TEMP_STEPS = [70, 75, 80, 85, 90, 95, 100, 105, 110];
+const WATER_TEMP_STEPS = [10, 15, 20, 25, 30];
+const CHAIR_STEPS = [5, 10, 15, 20, 25, 30, 35, 40, 45, 50];
+const EMPTY_INFO_FILTER = { sauna: 0, water: 0, chairs: 0, outdoor: false, loyly: false };
+function infoFilterActive(f) { return !!(f.sauna || f.water || f.chairs || f.outdoor || f.loyly); }
+function passInfoFilters(info, f) {
+  if (!infoFilterActive(f)) return true;
+  if (!info) return false;
+  if (f.sauna  && !(info.sauna_temp != null && info.sauna_temp >= f.sauna)) return false;
+  if (f.water  && !(info.water_temp != null && info.water_temp <= f.water)) return false;
+  if (f.chairs && !(info.chairs != null && info.chairs >= f.chairs)) return false;
+  if (f.outdoor && info.outdoor !== "yes") return false;
+  if (f.loyly && !info.loyly) return false;
+  return true;
+}
+function InfoFilterPanel({ value, onChange }) {
+  const set = (k, v) => onChange({ ...value, [k]: v });
+  const sel = { background: "#26262c", border: "1px solid #35353e", borderRadius: 8, color: "#E8EDF2", padding: "7px 8px", fontSize: 16, outline: "none", minWidth: 0, flex: 1 };
+  const row = (label, k, steps, unit, suffix) => (
+    <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 8 }}>
+      <div style={{ color: "#8888a0", fontSize: 12, fontWeight: 600, width: 76, flexShrink: 0 }}>{label}</div>
+      <select value={value[k]} onChange={e => set(k, Number(e.target.value))} style={sel}>
+        <option value={0}>指定なし</option>
+        {steps.map(n => <option key={n} value={n}>{n}{unit} {suffix}</option>)}
+      </select>
+    </div>
+  );
   const chip = on => ({ padding: "6px 11px", borderRadius: 20, fontSize: 12, fontWeight: 600, cursor: "pointer", whiteSpace: "nowrap", border: "1px solid " + (on ? "#4AB8D4" : "#35353e"), background: on ? "#1a2a3a" : "#26262c", color: on ? "#4AB8D4" : "#8888a0" });
   return (
-    <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-      {INFO_FILTERS.map(f => <button key={f.key} style={chip(value.includes(f.key))} onClick={() => onChange(value.includes(f.key) ? value.filter(x => x !== f.key) : [...value, f.key])}>{f.label}</button>)}
+    <div>
+      {row("🔥 サ室", "sauna", SAUNA_TEMP_STEPS, "℃", "以上")}
+      {row("💧 水風呂", "water", WATER_TEMP_STEPS, "℃", "以下")}
+      {row("🪑 整い椅子", "chairs", CHAIR_STEPS, "脚", "以上")}
+      <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+        <button style={chip(value.outdoor)} onClick={() => set("outdoor", !value.outdoor)}>🌳 外気浴あり</button>
+        <button style={chip(value.loyly)} onClick={() => set("loyly", !value.loyly)}>♨️ ロウリュあり</button>
+      </div>
     </div>
   );
 }
@@ -2945,12 +3012,15 @@ function App() {
         const locPart=(typeof data.lat==="number"&&typeof data.lng==="number")?{lat:data.lat,lng:data.lng}:{};
         await dbUpdate(data.id,{name:data.name,facility_type:data.facility_type,prefecture:data.prefecture||"",address:data.address||"",homepage:data.homepage||"",...locPart,scores:data.scores,note:data.note,author:data.author,visit_time:data.visit_time||"",updated_at:new Date().toISOString()});
         setSaunas(p=>p.map(s=>s.id===data.id?{...s,...data}:s));
+        if(data.infoFields)await handleSaveInfo(data.name,data.infoFields,true);
         showToast("✅ 更新しました！");setEditTarget(null);setPage("ranking");
       } else {
         const authorName = currentUser ? currentUser.name : data.author;
         const row={id:genId(),room_id:ROOM_ID,name:data.name,facility_type:data.facility_type,prefecture:data.prefecture||"",address:data.address||"",homepage:data.homepage||"",scores:data.scores,note:data.note,author:authorName,user_id:currentUser?currentUser.id:"",visit_time:data.visit_time||"",created_at:new Date().toISOString(),updated_at:new Date().toISOString()};
         if(typeof data.lat==="number"&&typeof data.lng==="number"){row.lat=data.lat;row.lng=data.lng;}
-        const ins=await dbInsert(row);setSaunas(p=>[...p,ins[0]||row]);showToast("✅ 保存しました！");
+        const ins=await dbInsert(row);setSaunas(p=>[...p,ins[0]||row]);
+        if(data.infoFields)await handleSaveInfo(data.name,data.infoFields,true);
+        showToast("✅ 保存しました！");
       }
     }catch(e){console.error(e);showToast("保存失敗: "+e.message,"error");}
     finally{setSaving(false);}
@@ -3070,14 +3140,14 @@ function App() {
     }catch(e){return "変更に失敗しました: "+e.message;}
   };
 
-  const handleSaveInfo=async(name,fields)=>{
+  const handleSaveInfo=async(name,fields,quiet)=>{
     const row={name,...fields,updated_by:currentUser.name,updated_at:new Date().toISOString()};
     try{
       const r=await dbUpsertInfo(row);
       setInfoMap(p=>({...p,[name]:(r&&r[0])||row}));
-      showToast("🏷 施設情報を保存しました");
+      if(!quiet)showToast("🏷 施設情報を保存しました");
       return true;
-    }catch(e){showToast("保存に失敗しました（Supabaseの準備が必要かもしれません）","error");return false;}
+    }catch(e){showToast(quiet?"評価は保存しましたが、施設情報の保存に失敗しました（Supabaseの準備が必要かもしれません）":"保存に失敗しました（Supabaseの準備が必要かもしれません）","error");return false;}
   };
 
   const handleAddComment=async(entry,text)=>{
